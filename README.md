@@ -1,0 +1,105 @@
+# HanXeng_bot 🇰🇷
+
+Bot Telegram dạy tiếng Hàn cho người Việt, mỗi ngày khoảng 1 phút, học chủ yếu bằng **nghe**.
+
+*A Telegram bot that teaches Vietnamese speakers one Korean word a day through audio. Runs serverless on Vercel with Gemini, edge-tts and Upstash Redis.*
+
+## Bot làm gì
+Mỗi sáng bot tự chọn một trong các chế độ:
+
+| Chế độ | Nội dung |
+|---|---|
+| 📚 Học | Hỏi bạn có hứng học không. Bấm "Học luôn" thì Gemini sinh 1 từ mới, kèm voice của từ và câu ví dụ |
+| 🧠 Kiểm tra nhanh | Quiz nghe chọn nghĩa, tối đa 4 từ: từ mới học và từ đến hạn ôn lại |
+| 📝 Kiểm tra tổng | Khi đã học thêm từ 10 từ: 10 câu ngẫu nhiên trong toàn bộ từ đã học |
+| 🎧 Ôn cuối tuần | Chủ nhật: một đoạn voice đọc lại các từ trong tuần và vài từ hay sai, chỉ nghe, không có câu hỏi |
+
+Bot nhớ bạn trả lời đúng hay sai để **lặp lại ngắt quãng**: từ sai quay lại vào ngày mai, từ đã thuộc giãn dần tới 60 ngày.
+
+Lệnh trong chat: `/hoc` để học thêm 1 từ ngay (tối đa 5 từ/ngày), `/tiendo` để xem tiến độ.
+
+Bot phục vụ **một** cuộc trò chuyện (chat id của bạn). Muốn dùng, bạn triển khai một bản riêng theo hướng dẫn dưới.
+
+## Cách hoạt động
+```mermaid
+flowchart LR
+    C[cron-job.org] -- GET mỗi sáng --> V[Vercel<br/>api/send.py]
+    T[Telegram] -- POST: nút bấm, lệnh, đáp án quiz --> V
+    V -- tin nhắn, voice, quiz --> T
+    V --> G[Gemini<br/>sinh từ]
+    V --> S[edge-tts<br/>giọng đọc]
+    V <--> R[(Upstash Redis<br/>tiến độ)]
+```
+Chi tiết luồng, module và khóa Redis: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Cài đặt
+Cần có: [uv](https://docs.astral.sh/uv/), tài khoản Vercel, Upstash, cron-job.org và API key từ [Google AI Studio](https://aistudio.google.com/).
+
+**1. Tạo bot và lấy cấu hình**
+
+Tạo bot với [@BotFather](https://t.me/BotFather), tạo một database Redis trên Upstash, rồi:
+```bash
+cp .env.example .env      # điền giá trị vào .env; file này đã được gitignore
+python -c "import secrets; print(secrets.token_hex(32))"   # chạy 2 lần: CRON_SECRET và WEBHOOK_SECRET
+```
+Nhắn cho bot một tin bất kỳ rồi lấy chat id:
+```bash
+uv run --env-file .env python scripts/get_chat_id.py
+```
+
+**2. Deploy lên Vercel**
+
+Fork repo, import vào Vercel, đặt các biến trong bảng dưới ở *Settings → Environment Variables* (chọn môi trường Production). Sửa biến xong phải Redeploy.
+
+**3. Đăng ký webhook** (một lần, để nút bấm, lệnh và quiz hoạt động)
+```bash
+uv run --env-file .env python scripts/set_webhook.py https://<project>.vercel.app/
+```
+Kết quả `getWebhookInfo` phải có `url` đúng và không có `last_error_message`.
+
+**4. Lên lịch**
+
+Trên cron-job.org tạo job GET tới `https://<project>.vercel.app/`, ví dụ 9:00 hằng ngày, múi giờ Asia/Ho_Chi_Minh, và thêm header:
+```
+Authorization: Bearer <CRON_SECRET>
+```
+Có thể thêm một job dự phòng sau đó 30 phút: hôm nào đã gửi rồi thì bot tự bỏ qua.
+
+## Biến môi trường
+| Biến | Bắt buộc | Ý nghĩa |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | ✅ | Token từ BotFather |
+| `TELEGRAM_CHAT_ID` | ✅ | Chat nhận bài học |
+| `CRON_SECRET` | ✅ | Khóa cho cron-job.org |
+| `WEBHOOK_SECRET` | ✅ cho nút bấm | Khóa Telegram gửi kèm webhook (chỉ gồm `A-Z a-z 0-9 _ -`) |
+| `GEMINI_API_KEY` | ✅ | Key Google AI Studio |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | ✅ | Lấy ở mục REST API của database |
+| `GEMINI_MODELS` | | Các model ưu tiên, cách nhau bằng dấu phẩy. Trống = tự chọn bản Flash mới nhất |
+| `LEVEL` | | Trình độ, mặc định `TOPIK I (người mới bắt đầu)` |
+| `TTS_VOICE` | | Giọng đọc, mặc định `ko-KR-SunHiNeural` |
+| `FORCE_MODE` | | Chỉ để test: `learn`, `review`, `exam` hoặc `recap` |
+
+## Phát triển
+```bash
+uv run python -m unittest discover -s tests                 # test, không cần secret hay mạng
+uv run --env-file .env python scripts/check_models.py       # xem model Gemini khả dụng
+uv run --env-file .env python scripts/local_run.py          # chạy thật 1 lần: gửi tin thật, ghi Redis thật
+```
+Muốn làm tiếp dự án (người hay AI): bắt đầu từ [`AGENTS.md`](AGENTS.md), tình trạng hiện tại ở [`PROGRESS.md`](PROGRESS.md), thay đổi theo phiên bản ở [`CHANGELOG.md`](CHANGELOG.md).
+
+## Xử lý sự cố
+| Hiện tượng | Cách xử lý |
+|---|---|
+| Lệnh `/hoc`, `/tiendo` không phản hồi, hoặc trả lời quiz mà tiến độ không đổi | Chạy lại `set_webhook.py https://<project>.vercel.app/` để nhận đủ loại cập nhật |
+| Bấm nút không phản hồi | `set_webhook.py info`, xem `last_error_message` |
+| Bot báo model Gemini lỗi | `check_models.py`, cập nhật `GEMINI_MODELS`, Redeploy |
+| Muốn gửi lại lời mời hôm nay | Upstash CLI: `DEL sent:<yyyy-mm-dd>` |
+| Muốn học thêm hoặc thi lại trong ngày | `DEL lesson:<yyyy-mm-dd>` `DEL exam:<yyyy-mm-dd>` hoặc `DEL recap:<yyyy-mm-dd>` |
+| Muốn thử một chế độ cụ thể | Đặt `FORCE_MODE`, Redeploy; xong nhớ xóa |
+| Muốn học lại từ đầu | `FLUSHALL` (**xóa toàn bộ** dữ liệu trong database) |
+
+## Lưu ý
+- Từ vựng và câu ví dụ do AI sinh ra nên có thể sai. Hãy tra lại khi cần độ chính xác.
+- `edge-tts` và Google Translate TTS (dự phòng) đều là dịch vụ không chính thức, có thể ngừng hoạt động bất cứ lúc nào.
+
+Bảo mật: [`SECURITY.md`](SECURITY.md). Giấy phép: [MIT](LICENSE).

@@ -1,0 +1,83 @@
+"""Lệnh gõ trong chat: /hoc (học thêm), /tiendo (xem tiến độ), /help."""
+from datetime import date
+
+from . import srs
+from .config import Settings
+from .exam import EXAM_MIN, learned_since_exam, learned_total
+from .gemini import GeminiClient
+from .lesson import start_lesson
+from .review import count_waiting, load_words
+from .store import DONE_TTL, Store, acquire, release
+from .telegram import Telegram
+
+EXTRA_MAX = 5  # số từ học thêm tối đa mỗi ngày: học dồn thì sẽ dồn cả bài ôn
+HELP = (
+    "🇰🇷 Mỗi sáng mình sẽ gửi bài học hoặc bài kiểm tra ngắn.\n\n"
+    "/hoc: học thêm 1 từ mới ngay\n"
+    "/tiendo: xem tiến độ"
+)
+
+
+def handle_command(
+    cfg: Settings, store: Store, tg: Telegram, gemini: GeminiClient | None,
+    text: str, update_id, today: date,
+) -> str:
+    command = (text.split() or [""])[0].split("@")[0].lower()
+    if not command.startswith("/"):
+        return "ignored"
+    # Telegram gửi lại cùng một tin nếu lần trước trả lời chậm: chỉ xử lý 1 lần
+    if not acquire(store, f"update:{update_id}"):
+        return "duplicate"
+
+    if command == "/hoc":
+        return _extra_lesson(cfg, store, tg, gemini, today)
+    if command == "/tiendo":
+        tg.text(progress(store, today))
+        return "ok: tiến độ"
+    tg.text(HELP)
+    return "ok: help"
+
+
+def _extra_lesson(cfg, store, tg, gemini, today: date) -> str:
+    count_key = f"extra:{today.isoformat()}"
+    if int(store.cmd("GET", count_key) or 0) >= EXTRA_MAX:
+        tg.text(f"Hôm nay bạn đã học thêm {EXTRA_MAX} từ rồi, giỏi quá! Để đầu óc nghỉ, mai học tiếp nhé 😊")
+        return "limit"
+    if not acquire(store, "extra_running"):
+        tg.text("⏳ Mình đang soạn một bài rồi, đợi chút nhé.")
+        return "busy"
+    try:
+        tg.text("⏳ Đang soạn bài mới…")
+        result = start_lesson(cfg, store, tg, gemini)
+        store.tx(("INCR", count_key), ("EXPIRE", count_key, DONE_TTL))
+        return result
+    except Exception:
+        tg.text("⚠️ Soạn bài bị lỗi. Gõ /hoc để thử lại nhé.")
+        raise
+    finally:
+        release(store, "extra_running")
+
+
+def progress(store: Store, today: date) -> str:
+    total = learned_total(store)
+    if not total:
+        return "Bạn chưa học từ nào. Gõ /hoc để bắt đầu nhé!"
+
+    boxes = store.cmd("HVALS", "ko_box") or []
+    mastered = sum(int(b) >= srs.MASTERED for b in boxes)
+    right, wrong = (int(n or 0) for n in store.cmd("MGET", "stat_right", "stat_wrong"))
+    lines = [
+        "📊 Tiến độ của bạn",
+        "",
+        f"📚 Đã học: {total} từ",
+        f"🏆 Đã thuộc: {mastered} từ",
+        f"⏰ Đang chờ ôn: {count_waiting(store, today)} từ",
+    ]
+    if right + wrong:
+        lines.append(f"🎯 Trả lời đúng: {right}/{right + wrong} ({round(100 * right / (right + wrong))}%)")
+    left = EXAM_MIN - learned_since_exam(store)
+    lines.append(f"📝 Kiểm tra tổng: còn {left} từ nữa" if left > 0 else "📝 Kiểm tra tổng: sắp tới rồi!")
+    hard = load_words(store, srs.hardest(store, 3))
+    if hard:
+        lines += ["", "💪 Từ hay sai:", *(f"• {w['ko']} [{w['rom']}] = {w['vi']}" for w in hard)]
+    return "\n".join(lines)
