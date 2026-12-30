@@ -4,7 +4,7 @@ from datetime import date
 from . import srs
 from .config import Settings
 from .exam import EXAM_MIN, learned_since_exam, learned_total
-from .gemini import GeminiClient
+from .gemini import GeminiClient, OutOfQuota
 from .lesson import start_lesson
 from .review import count_waiting, label, load_words
 from .store import DONE_TTL, Store, acquire, release
@@ -51,8 +51,8 @@ def _extra_lesson(cfg, store, tg, gemini, today: date) -> str:
         result = start_lesson(cfg, store, tg, gemini)
         store.tx(("INCR", count_key), ("EXPIRE", count_key, DONE_TTL))
         return result
-    except Exception:
-        tg.text("⚠️ Soạn bài bị lỗi. Gõ /hoc để thử lại nhé.")
+    except Exception as ex:
+        tg.text(ex.HINT if isinstance(ex, OutOfQuota) else "⚠️ Soạn bài bị lỗi. Gõ /hoc để thử lại nhé.")
         raise
     finally:
         release(store, "extra_running")

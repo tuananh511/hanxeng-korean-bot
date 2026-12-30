@@ -99,6 +99,7 @@ Muốn làm tiếp dự án (người hay AI): bắt đầu từ [`AGENTS.md`](A
 |---|---|
 | Lệnh `/hoc`, `/tiendo` không phản hồi, hoặc trả lời quiz mà tiến độ không đổi | Chạy lại `set_webhook.py https://<project>.vercel.app/` để nhận đủ loại cập nhật |
 | Bấm nút không phản hồi | `set_webhook.py info`, xem `last_error_message` |
+| Bot báo hết lượt gọi Gemini | Đợi, hoặc thêm một model Flash-Lite vào cuối `GEMINI_MODELS` (tên lấy từ `check_models.py`), Redeploy |
 | Bot báo model Gemini lỗi | `check_models.py`, cập nhật `GEMINI_MODELS`, Redeploy |
 | Muốn gửi lại lời mời hôm nay | Upstash CLI: `DEL sent:<yyyy-mm-dd>` |
 | Muốn học thêm hoặc thi lại trong ngày | `DEL lesson:<yyyy-mm-dd>` `DEL exam:<yyyy-mm-dd>` hoặc `DEL recap:<yyyy-mm-dd>` |

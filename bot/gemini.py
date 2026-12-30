@@ -31,10 +31,18 @@ def discover_latest_flash(api_key: str) -> str | None:
     return best[1] if best else None
 
 
+class OutOfQuota(RuntimeError):
+    """Mọi model đều trả 429: hết lượt gọi, thử lại ngay cũng vô ích."""
+
+    HINT = ("⏳ Gemini đang hết lượt gọi. Đợi vài phút rồi thử lại; nếu vẫn vậy là đã hết lượt trong ngày, "
+            "sẽ có lại sau khoảng 15:00 (mùa hè 14:00) giờ Việt Nam.")
+
+
 class GeminiClient:
     def __init__(self, api_key: str, models: tuple[str, ...]):
         self._key = api_key
         self._models = models
+        self.out_of_quota: set[str] = set()  # model trả 429 trong lần chạy này
 
     def _candidates(self) -> Iterator[str]:
         seen = set()
@@ -77,6 +85,8 @@ class GeminiClient:
                     result = self._call(model, prompt, schema)
                 except requests.HTTPError as e:
                     errors.append(f"{model}: HTTP {e.response.status_code}")
+                    if e.response.status_code == 429:
+                        self.out_of_quota.add(model)
                     break  # lỗi HTTP thì sang model khác, không thử lại model này
                 except (requests.RequestException, ValueError, KeyError, IndexError) as e:
                     errors.append(f"{model}: {type(e).__name__}")
@@ -84,4 +94,5 @@ class GeminiClient:
                 if validate(result):
                     return result, model
                 errors.append(f"{model}: bài không hợp lệ hoặc trùng")
-        raise RuntimeError("Gemini thất bại: " + "; ".join(errors))
+        only_quota = errors and all(error.endswith("HTTP 429") for error in errors)
+        raise (OutOfQuota if only_quota else RuntimeError)("Gemini thất bại: " + "; ".join(errors))

@@ -174,10 +174,14 @@ def start_lesson(cfg: Settings, store: Store, tg: Telegram, gemini: GeminiClient
         build_prompt(cfg.level, topic, recent, focus, old), SCHEMA, validate=acceptable)
 
     if cfg.gemini_models and model != cfg.gemini_models[0]:
-        tg.text(
-            f"⚠️ Model Gemini '{cfg.gemini_models[0]}' đang lỗi hoặc đã bị gỡ, "
-            f"hôm nay bot dùng '{model}'. Hãy kiểm tra và cập nhật GEMINI_MODELS trên Vercel."
-        )
+        first = cfg.gemini_models[0]
+        if first in gemini.out_of_quota:
+            tg.text(f"ℹ️ Model '{first}' đang hết lượt gọi nên bài này do '{model}' soạn. Bạn không cần làm gì.")
+        else:
+            tg.text(
+                f"⚠️ Model Gemini '{first}' đang lỗi hoặc đã bị gỡ, "
+                f"hôm nay bot dùng '{model}'. Hãy kiểm tra và cập nhật GEMINI_MODELS trên Vercel."
+            )
 
     voice = cfg.tts_voice
     slow, natural, *swaps = tts_many([

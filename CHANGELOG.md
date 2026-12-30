@@ -2,6 +2,10 @@
 
 Phiên bản theo [SemVer](https://semver.org/lang/vi/).
 
+## 0.7.1 - 2026-12-30
+
+- Hết lượt gọi Gemini (429) được báo đúng là hết lượt, kèm giờ có lại, thay vì "model bị gỡ" hoặc "bấm lại để thử".
+
 ## 0.7.0 - 2026-12-30
 
 Học theo **cụm** thay cho từ rời: từ học riêng thường không nghe ra khi nằm trong câu. Không phải đổi biến môi trường. Dữ liệu Redis cũ dùng tiếp được; quay lại bản 0.6.0 cũng được.

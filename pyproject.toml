@@ -1,6 +1,6 @@
 [project]
 name = "hanxeng-bot"
-version = "0.7.0"
+version = "0.7.1"
 description = "Bot Telegram dạy tiếng Hàn cho người Việt, mỗi ngày 1 phút bằng audio"
 readme = "README.md"
 license = "MIT"

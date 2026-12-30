@@ -6,7 +6,7 @@ from .commands import handle_command
 from .config import Settings
 from .daily import exam_invite_rows, invite_rows, recap_invite_rows
 from .exam import send_exam
-from .gemini import GeminiClient
+from .gemini import GeminiClient, OutOfQuota
 from .lesson import start_lesson
 from .recap import send_recap
 from .store import Store, acquire, finish, release
@@ -105,9 +105,10 @@ def _run_once(
     tg.edit_text(message_id, f"⏳ Đang soạn {name}…")
     try:
         result = job()
-    except Exception:
+    except Exception as ex:
         release(store, lock_key)
-        tg.edit_text(message_id, f"⚠️ Soạn {name} bị lỗi. Bấm lại để thử lần nữa nhé.", rows=rows)
+        text = ex.HINT if isinstance(ex, OutOfQuota) else f"⚠️ Soạn {name} bị lỗi. Bấm lại để thử lần nữa nhé."
+        tg.edit_text(message_id, text, rows=rows)
         raise
 
     if result is None:

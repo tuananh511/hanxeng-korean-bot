@@ -1,4 +1,5 @@
 import dataclasses
+import json
 import random
 import sys
 import unittest
@@ -13,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bot import daily, exam, lesson, review, webhook  # noqa: E402
 from bot.config import Settings  # noqa: E402
-from bot.gemini import GeminiClient, discover_latest_flash  # noqa: E402
+from bot.gemini import GeminiClient, OutOfQuota, discover_latest_flash  # noqa: E402
 from fakes import FakeStore  # noqa: E402
 
 TODAY = date(2026, 12, 5)
@@ -81,6 +82,46 @@ class GeminiTest(unittest.TestCase):
             result, used = GeminiClient("k", ("old-model",)).generate_json("p", {}, lambda w: True)
         self.assertEqual(used, "gemini-9.9-flash")
         self.assertEqual(result["ko"], "물")
+
+
+class QuotaTest(unittest.TestCase):
+    def client(self, statuses, models):
+        ok = {"candidates": [{"content": {"parts": [{"text": json.dumps(_word())}]}}]}
+
+        def fake_post(url, **kw):
+            status = next(s for name, s in statuses.items() if name in url)
+            return _resp(status, ok)
+
+        for p in (patch("bot.gemini.requests.post", side_effect=fake_post),
+                  patch("bot.gemini.requests.get", return_value=_resp(200, {"models": []})),
+                  patch("bot.lesson.tts_many", side_effect=lambda items: [b"mp3"] * len(items))):
+            p.start()
+            self.addCleanup(p.stop)
+        return GeminiClient("k", models)
+
+    def notice(self, status):
+        tg, models = MagicMock(), ("main", "backup")
+        lesson.start_lesson(make_cfg(gemini_models=models), FakeStore(), tg,
+                            self.client({"main": status, "backup": 200}, models))
+        return tg.text.call_args_list[0].args[0]
+
+    def test_notice_tells_quota_apart_from_broken_model(self):
+        self.assertIn("hết lượt", self.notice(429))
+        self.assertIn("đã bị gỡ", self.notice(404))
+
+    def test_button_and_command_say_when_all_models_are_out_of_quota(self):
+        gem = self.client({"m1": 429}, ("m1",))
+        command = {"update_id": 1, "message": {"text": "/hoc", "chat": {"id": int(CHAT)}}}
+        for update, method in ((_tap(f"learn:{TODAY}"), "edit_text"), (command, "text")):
+            tg = MagicMock()
+            with patch("bot.util.today_vn", return_value=TODAY), self.assertRaises(OutOfQuota):
+                webhook.handle_update(make_cfg(), update, FakeStore(), tg, gem)
+            self.assertIn(OutOfQuota.HINT, getattr(tg, method).call_args.args)
+
+    def test_mixed_errors_are_not_reported_as_quota(self):
+        with self.assertRaises(RuntimeError) as caught:
+            self.client({"main": 429, "backup": 500}, ("main", "backup")).generate_json("p", {}, lambda w: True)
+        self.assertNotIsInstance(caught.exception, OutOfQuota)
 
 
 class ValidateTest(unittest.TestCase):
