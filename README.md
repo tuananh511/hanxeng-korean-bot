@@ -23,9 +23,31 @@ Trong tiếng Hàn, âm đổi khi đứng cạnh nhau: 밥 đọc riêng là *b
 
 Bot nhớ bạn trả lời đúng hay sai để **lặp lại ngắt quãng**: từ sai quay lại vào ngày mai, từ đã thuộc giãn dần tới 60 ngày.
 
-Lệnh trong chat: `/hoc` để học thêm 1 cụm ngay (tối đa 5 cụm/ngày), `/tiendo` để xem tiến độ, `/model` để chọn model Gemini soạn bài.
-
 Bot phục vụ **một** cuộc trò chuyện (chat id của bạn). Muốn dùng, bạn triển khai một bản riêng theo hướng dẫn dưới.
+
+## Lệnh trong chat
+| Lệnh | Việc |
+|---|---|
+| `/hoc` | Học thêm 1 cụm ngay, tối đa 5 cụm/ngày |
+| `/tiendo` | Xem tiến độ |
+| `/model` | Chọn model Gemini soạn bài |
+
+### Chọn model Gemini
+Không cần sửa biến môi trường hay Redeploy:
+
+1. Gõ `/model`. Bot lấy danh sách model ổn định mà Google đang mở và hiện nút, tối đa 3 bản mới nhất mỗi dòng.
+2. Bấm một model. Bot gọi thử 1 lần (tốn 1 lượt), dùng được mới lưu; không được thì báo lý do và giữ model cũ.
+3. Bấm **🔄 Tự động** để bỏ lựa chọn, quay về `GEMINI_MODELS` hoặc bản Flash mới nhất.
+
+| Dòng | Khi nào chọn |
+|---|---|
+| `flash` | Mặc định, cân bằng, nên dùng để soạn bài |
+| `flash-lite` | Khi hay hết lượt: nhẹ hơn, thường được nhiều lượt miễn phí hơn |
+| `pro` | Mạnh nhất, nhưng có thể không có lượt miễn phí |
+
+Model bạn chọn được thử trước; lỗi hoặc hết lượt thì bot chuyển sang các model trong `GEMINI_MODELS`, rồi bản Flash mới nhất. Quiz và ôn tuần không gọi Gemini, mỗi bài học thường tốn 1 lượt. Hạn mức tính theo project Google, nên các bot dùng chung project sẽ chia nhau; xem mức của bạn ở [AI Studio](https://aistudio.google.com/rate-limit).
+
+Muốn `/model` hiện trong menu lệnh của Telegram thì chạy lại `scripts/set_webhook.py` (bước 3 phần Cài đặt). Không chạy thì gõ tay vẫn được.
 
 ## Cách hoạt động
 ```mermaid
