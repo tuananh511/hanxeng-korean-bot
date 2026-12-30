@@ -4,7 +4,7 @@ from datetime import date
 
 from .config import Settings
 from .review import label, load_words
-from .sound import romanize, spoken
+from .sound import reading
 from .srs import hardest
 from .store import Store
 from .telegram import Telegram
@@ -47,7 +47,7 @@ def send_recap(cfg: Settings, store: Store, tg: Telegram, today: date) -> str | 
     tg.voice(b"".join(clips), f"🎧 Ôn tuần: {len(clips)} cụm. Nghe tiếng Hàn, đoán nghĩa trước khi nghe tiếng Việt nhé!")
     e = html.escape
     lines = "\n".join(
-        f"• <b>{e(ko)}</b> [{e(romanize(spoken(ko)))}]: <tg-spoiler>{e(vi)}</tg-spoiler>" for ko, vi in items
+        f"• <b>{e(ko)}</b> [{e(reading(ko))}]: <tg-spoiler>{e(vi)}</tg-spoiler>" for ko, vi in items
     )
     tg.text(f"📋 Các cụm vừa nghe (chạm để xem nghĩa):\n\n{lines}", html=True)
     return f"ok: ôn tuần {len(clips)} cụm"

@@ -6,12 +6,13 @@
 
 Bot Telegram dạy tiếng Hàn cho người Việt, mỗi ngày khoảng 1 phút, phục vụ một cuộc trò chuyện. Mục tiêu:
 
-1. Học **cả cụm**, không học từ rời: người học phải nghe ra và nói được từ khi nó nằm trong câu.
-2. Học bằng **nghe**: quiz hỏi bằng audio, không ép đọc mặt chữ Hàn.
-3. Mỗi sáng nhẹ nhàng: học, kiểm tra ngắn hoặc nghe ôn; không hứng thì bấm bỏ qua.
-4. Từ hay sai quay lại sớm, từ đã thuộc giãn dần.
-5. Chạy miễn phí, không cần máy chủ: Vercel, Upstash Redis, cron-job.org, Gemini, edge-tts.
-6. Repo công khai, ai clone về cũng làm tiếp được mà không cần hỏi lại.
+1. Dành cho **du khách**: câu ngắn 1 đến 3 từ, thông dụng nhất, dùng được ngay. Không dạy câu dài hay văn viết.
+2. Học **cả cụm**, không học từ rời: người học phải nghe ra và nói được từ khi nó nằm trong câu.
+3. Học bằng **nghe**: quiz hỏi bằng audio, không ép đọc mặt chữ Hàn.
+4. Mỗi sáng nhẹ nhàng: học, kiểm tra ngắn hoặc nghe ôn; không hứng thì bấm bỏ qua.
+5. Từ hay sai quay lại sớm, từ đã thuộc giãn dần.
+6. Chạy miễn phí, không cần máy chủ: Vercel, Upstash Redis, cron-job.org, Gemini, edge-tts.
+7. Repo công khai, ai clone về cũng làm tiếp được mà không cần hỏi lại.
 
 ## Kiểm tra trước khi sửa
 
@@ -48,6 +49,7 @@ uv run --with redis python tools/simulate.py         # mô phỏng 12 tuần; c�
 | Thêm, đổi biến môi trường | `bot/config.py`, `.env.example`, bảng trong `README.md` |
 | Sửa cách đọc bị sai của một từ | Thêm vào `LEXICAL` trong `bot/sound.py`, và một dòng trong `HEARD` của `tests/test_phrases.py` |
 | Đổi độ khó của quiz | `make_question` trong `bot/review.py` |
+| Đổi độ dài câu | `PHRASE_MAX`, `SENTENCE_MAX` và các con số trong `build_prompt` ở `bot/lesson.py` |
 | Đổi chủ đề, prompt, trường của từ | `TOPICS`, `build_prompt`, `SCHEMA`, `is_valid` trong `bot/lesson.py` |
 
 ## Phát hành

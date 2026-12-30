@@ -1,8 +1,8 @@
 # HanXeng_bot 🇰🇷
 
-Bot Telegram dạy tiếng Hàn cho người Việt, mỗi ngày khoảng 1 phút, học **cả cụm** và chủ yếu bằng **nghe**.
+Bot Telegram dạy người Việt những câu tiếng Hàn **ngắn, thông dụng khi đi du lịch**: gọi món, hỏi giá, hỏi đường. Mỗi ngày khoảng 1 phút, học **cả câu** và chủ yếu bằng **nghe**.
 
-*A Telegram bot that teaches Vietnamese speakers Korean in ready-to-say phrases, showing how sounds change in connected speech. Runs serverless on Vercel with Gemini, edge-tts and Upstash Redis.*
+*A Telegram bot that teaches Vietnamese speakers short, ready-to-say Korean travel phrases, showing how sounds change in connected speech. Runs serverless on Vercel with Gemini, edge-tts and Upstash Redis.*
 
 ## Bot làm gì
 Mỗi sáng bot tự chọn một trong các chế độ:

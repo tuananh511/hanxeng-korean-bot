@@ -27,10 +27,10 @@ xong mới kéo dài thành 2 ngày. Hàm bị ngắt giữa chừng thì khóa 
 
 ## Học theo cụm (từ 0.7)
 Đơn vị theo dõi vẫn là **từ khóa** (`ko`), nhưng thứ được nghe và hỏi là cụm hoặc câu chứa nó.
-- `lesson_count` chẵn: nâng một từ cũ chưa có `phrase` (bậc thấp trước) thành cụm, giữ bậc và nghĩa. Lẻ, hoặc hết từ cũ: dạy từ mới.
+- `lesson_count` chẵn: soạn lại một từ cũ chưa có `phrase` hoặc `phrase` dài hơn `PHRASE_MAX` (bậc thấp trước), giữ bậc và nghĩa. Lẻ, hoặc hết từ cũ: dạy từ mới.
 - Mỗi bài gợi ý Gemini một luật biến âm, xoay vòng theo `TEACH_ORDER`. Cụm không có luật đó thì bài giải thích luật có thật trong cụm.
 - Câu hỏi theo bậc (`make_question`): bậc 0 cụm đã học, chậm 15%; bậc 1 cụm gốc hoặc cụm thay từ, tốc độ thật; bậc 2 trở lên câu mới `new_ko`, tốc độ thật. Từ chưa có `phrase` thì vẫn hỏi từ rời.
-- `bot/sound.py`: `spoken` (cách nghe, bằng Hangul), `romanize` (phiên âm), `shifts` (chỗ đổi âm). Luật đều thì tính; từ đọc khác lệ nằm ở `LEXICAL`. Sau trợ từ 은/는/을/를 coi như có ngắt nhẹ, không nối.
+- `bot/sound.py`: `spoken` (cách nghe, bằng Hangul), `reading` (phiên âm cả cụm, ‿ là chỗ nối sang từ sau), `shifts` (chỗ đổi âm). Luật đều thì tính; từ đọc khác lệ nằm ở `LEXICAL`. Sau trợ từ 은/는/을/를 coi như có ngắt nhẹ, không nối.
 
 ## Lặp lại ngắt quãng (bot/srs.py)
 - Mỗi từ có một bậc 0..5, hỏi lại sau 1, 3, 7, 14, 30, 60 ngày. Đúng: lên 1 bậc. Sai: về bậc 0. Từ bậc 4 trở lên tính là đã thuộc.
@@ -103,7 +103,7 @@ xong mới kéo dài thành 2 ngày. Hàm bị ngắt giữa chừng thì khóa 
 ## Quyết định thiết kế
 - Không dùng GitHub Actions; cron-job.org lên lịch, Vercel làm endpoint.
 - Vercel Python runtime mới bắt buộc `[tool.vercel] entrypoint = "api.send:handler"` trong pyproject.toml.
-- Bài học sinh live bằng Gemini; số bài và chủ đề tính theo số từ đã học, không theo lịch (bỏ ngày nào cũng không lệch). Cứ 7 từ đổi chủ đề.
+- Bài học sinh live bằng Gemini; số bài và chủ đề tính theo số từ đã học, không theo lịch (bỏ ngày nào cũng không lệch). Cứ 3 từ đổi tình huống.
 - Học theo cụm: từ rời đổi âm khi vào câu nên học riêng thì không nghe ra.
 - Biến âm tính bằng luật, không hỏi Gemini, vì sai là dạy sai. Không dùng thư viện g2p vì cần MeCab, khó chạy trên Vercel.
 - Học bằng nghe: quiz hỏi bằng audio, không hiện chữ Hàn; audio lỗi thì quiz quay về dạng có chữ.

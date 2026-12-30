@@ -1,7 +1,7 @@
 """Bài học: mỗi bài một CỤM nói được ngay, không dạy từ rời.
 
 Gemini soạn cụm, bot/sound.py tính cách nghe thực tế, TTS đọc chậm rồi đọc tốc độ thật.
-Từ học trước bản 0.7 (chỉ có từ rời) được nâng dần thành cụm, xen kẽ với từ mới.
+Dành cho du khách: câu ngắn, thông dụng. Từ cũ chưa có cụm hoặc cụm quá dài được soạn lại dần, xen kẽ với từ mới.
 """
 import html
 import json
@@ -11,19 +11,20 @@ from . import util
 from .config import Settings
 from .gemini import GeminiClient
 from .models import preferred, remember_unusable
-from .sound import RULES, TEACH_ORDER, is_hangul, romanize, shifts, spoken
+from .sound import RULES, TEACH_ORDER, is_hangul, reading, shifts
 from .store import Store
 from .telegram import Telegram
 from .tts import NATURAL, SLOW, tts_many
 
-TOPICS = [
-    "chào hỏi và giới thiệu bản thân", "số đếm và thời gian", "gia đình",
-    "đồ ăn thức uống", "mua sắm và tiền bạc", "đi lại và địa điểm",
-    "trường học và công việc", "thời tiết và mùa", "cảm xúc và tính cách",
-    "động từ thông dụng", "tính từ thông dụng", "sức khỏe và cơ thể",
+TOPICS = [  # tình huống của du khách, hay gặp nhất đứng trước
+    "chào hỏi, cảm ơn, xin lỗi", "gọi món trong quán ăn", "hỏi giá và mua đồ", "hỏi đường, tìm nhà vệ sinh",
+    "tính tiền, trả bằng thẻ, xin túi", "không hiểu, nhờ nói chậm, nhờ giúp", "đi taxi, tàu điện, xe buýt",
+    "quán cà phê, mang đi hay uống tại chỗ", "khách sạn, wifi, hành lý", "nhờ chụp ảnh, khen, làm quen",
+    "món cay, dị ứng, xin thêm nước", "đau ốm, hiệu thuốc, khẩn cấp",
 ]
-WORDS_PER_TOPIC = 7   # cứ 7 từ thì đổi chủ đề
-PHRASE_MAX = 25       # số ký tự tối đa của cụm: dài hơn thì khó nói liền một hơi
+WORDS_PER_TOPIC = 3   # cứ 3 từ thì đổi tình huống, để sớm có câu dùng được ở mọi nơi
+PHRASE_MAX = 14       # số ký tự tối đa của cụm (prompt xin 12): ngắn thì mới nhớ và nói ra ngay được
+SENTENCE_MAX = 18     # tối đa cho cụm thay từ và câu mới (prompt xin 15)
 SHIFTS_SHOWN = 3      # số chỗ đổi âm tối đa hiện trong bài
 
 _STR = {"type": "STRING"}
@@ -45,29 +46,32 @@ SCHEMA = {
 def build_prompt(level: str, topic: str, recent: list[str], rule: str, old: dict | None = None) -> str:
     if old:
         task = (
-            f"Người học đã biết từ '{old['ko']}' (nghĩa: {old['vi']}) nhưng mới chỉ nghe từ đó đọc rời. "
+            f"Người học đã biết từ '{old['ko']}' (nghĩa: {old['vi']}) nhưng chưa có câu ngắn để dùng. "
             f"Hãy soạn một cụm chứa từ này. Trường ko ghi đúng '{old['ko']}'. "
         )
     else:
         task = (
-            f"Hãy chọn 1 từ khóa mới thuộc chủ đề: {topic}, rồi soạn một cụm chứa từ đó. "
+            f"Hãy chọn 1 từ khóa mới cho tình huống: {topic}, rồi soạn một cụm chứa từ đó. "
             f"KHÔNG dùng các từ khóa đã dạy: {', '.join(recent) or '(chưa có)'}. "
         )
     name, meaning = RULES[rule]
     return (
         f"Bạn là giáo viên tiếng Hàn cho người Việt, trình độ {level}. "
-        "Người học cần nói được và nghe ra cả cụm, không học từ rời. "
+        "Người học là khách du lịch, chỉ cần những câu NGẮN và thông dụng nhất để nói với người bán hàng, phục vụ, "
+        "tài xế, lễ tân. Ưu tiên câu du khách nào cũng cần, kiểu 얼마예요?, 이거 주세요, 화장실 어디예요?, 카드 돼요? "
+        "Không dạy câu kể chuyện, câu sách vở hay ngữ pháp phức tạp. "
         f"{task}"
-        "Mọi câu phải là tiếng Hàn người bản địa thật sự nói hằng ngày, đuôi -요 lịch sự, chỉ viết bằng Hangul "
+        "Mọi câu phải là tiếng Hàn người bản địa thật sự nói hằng ngày, đuôi -요 lịch sự (trừ câu cố định như 감사합니다), chỉ viết bằng Hangul "
         "(số cũng viết bằng chữ), không có chữ Latin. Trả về:\n"
         "- ko: từ khóa (động từ, tính từ để dạng từ điển -다); vi: nghĩa tiếng Việt ngắn\n"
-        f"- phrase: cụm 2 đến 4 từ, tối đa {PHRASE_MAX} ký tự, dùng được ngay trong đời thường; phrase_vi: dịch tự nhiên\n"
+        "- phrase: câu ngắn 1 đến 3 từ, tối đa 12 ký tự kể cả dấu cách, nói ra là người bản địa hiểu ngay; "
+        "phrase_vi: dịch ngắn, tự nhiên\n"
         "- form: từ khóa đúng như nó xuất hiện trong phrase (đã chia), phải chép y nguyên từ phrase\n"
-        "- swaps: đúng 2 cụm giữ nguyên khung của phrase, chỉ thay một từ, kèm nghĩa\n"
-        "- new_ko: một câu MỚI, khác phrase và swaps, có dùng từ khóa, còn lại toàn từ rất cơ bản; new_vi: dịch\n"
+        "- swaps: đúng 2 câu giữ khung của phrase, chỉ thay hoặc thêm một từ, tối đa 15 ký tự, kèm nghĩa\n"
+        "- new_ko: một câu ngắn KHÁC có dùng từ khóa, tối đa 15 ký tự, du khách hay nói hoặc hay nghe; new_vi: dịch\n"
         "- wrong_phrase_vi: đúng 3 nghĩa SAI cho phrase; wrong_new_vi: đúng 3 nghĩa SAI cho new_ko. "
         "Nghĩa sai phải cùng kiểu câu, cùng độ dài với nghĩa đúng, chỉ khác ở từ khóa hoặc hành động\n"
-        "- tip: 1 câu tiếng Việt, cụm này dùng khi nào hoặc nói với ai. Không nói về phát âm\n"
+        "- tip: 1 câu tiếng Việt ngắn, nói câu này ở đâu, lúc nào. Không nói về phát âm\n"
         f"Nếu tự nhiên thì chọn phrase có hiện tượng '{name}' ({meaning}); đừng gượng ép."
     )
 
@@ -112,13 +116,14 @@ def is_valid(w: dict) -> bool:
         and len({v["ko"] for v in variants} | {w["new_ko"]}) == 4        # 4 câu khác nhau
         and len({v["vi"].casefold() for v in variants}) == 3             # quiz nghe phân biệt cần nghĩa khác nhau
         and len(w["phrase"]) <= PHRASE_MAX
+        and all(len(text) <= SENTENCE_MAX for text in (w["new_ko"], *(v["ko"] for v in variants)))
         and w["form"] in w["phrase"]
     )
 
 
 def old_word(store: Store) -> dict | None:
-    """Từ học trước bản 0.7 chưa có cụm, từ yếu nhất trước. Hết từ cũ thì None."""
-    words = [w for w in map(json.loads, store.cmd("HVALS", "words") or []) if not w.get("phrase")]
+    """Từ cần soạn lại: chưa có cụm (trước bản 0.7) hoặc cụm quá dài (trước 0.7.4), từ yếu nhất trước. Hết thì None."""
+    words = [w for w in map(json.loads, store.cmd("HVALS", "words") or []) if not 0 < len(w.get("phrase", "")) <= PHRASE_MAX]
     words = [w for w in words if _korean(w["ko"])]
     if not words:
         return None
@@ -129,7 +134,7 @@ def old_word(store: Store) -> dict | None:
 def _sound_lines(phrase: str, focus: str) -> list[str]:
     """Phần 'nghe thực tế': phiên âm cả cụm, chỗ nào đổi âm, và một luật để nhớ."""
     e = html.escape
-    lines = [f"👂 Nghe liền: <b>{e(romanize(spoken(phrase)))}</b>"]
+    lines = [f"👂 Nghe liền: <b>{e(reading(phrase))}</b>"]
     found = list(dict.fromkeys(shifts(phrase)))
     if not found:
         return [*lines, "Cụm này đọc đúng như viết, không đổi âm."]
@@ -148,10 +153,11 @@ def _message(w: dict, title: str, focus: str) -> str:
         title, "",
         f"<b>{e(w['phrase'])}</b>", f"👉 {e(w['phrase_vi'])}", key, "",
         *_sound_lines(w["phrase"], focus), "",
-        "🔁 Thay một từ là có câu khác:",
-        *(f"• {e(s['ko'])} [{e(romanize(spoken(s['ko'])))}] = {e(s['vi'])}" for s in w["swaps"]), "",
+        "🔁 Đổi một chút là có câu khác:",
+        *(f"• {e(s['ko'])} [{e(reading(s['ko']))}] = {e(s['vi'])}" for s in w["swaps"]), "",
         f"💡 {e(w['tip'])}", "",
-        "🎧 Nghe voice rồi nói theo cả cụm liền một hơi, đừng tách từng từ nhé!",
+        "🎧 Nghe voice rồi nói theo liền một hơi nhé! (‿ là chỗ nối hai từ)" if "‿" in reading(w["phrase"])
+        else "🎧 Nghe voice rồi nói theo liền một hơi nhé!",
     ])
 
 
@@ -190,7 +196,7 @@ def start_lesson(cfg: Settings, store: Store, tg: Telegram, gemini: GeminiClient
         *((s["ko"], voice, NATURAL) for s in word["swaps"]),
     ])
 
-    title = "♻️ <b>Từ cũ, giờ học cả cụm</b>" if old else f"📚 <b>Cụm mới #{learned + 1}</b> · {html.escape(topic)}"
+    title = "♻️ <b>Từ cũ, câu ngắn để dùng ngay</b>" if old else f"📚 <b>Cụm mới #{learned + 1}</b> · {html.escape(topic)}"
     tg.text(_message(word, title, focus), html=True)
     main = [clip for clip in (slow, natural, natural) if clip]  # mp3 nối thẳng được nên không cần ffmpeg
     if main:
@@ -201,7 +207,7 @@ def start_lesson(cfg: Settings, store: Store, tg: Telegram, gemini: GeminiClient
     # chỉ ghi trạng thái sau khi gửi thành công
     ko = word["ko"]
     saved = {k: word[k] for k in (*TEXT_FIELDS, "swaps", "wrong_phrase_vi", "wrong_new_vi")}
-    saved["rom"] = romanize(spoken(ko))
+    saved["rom"] = reading(ko)
     saved["wrong_vi"] = word["wrong_phrase_vi"]  # bản trước 0.7 cần trường này, phòng khi phải rollback
     commands = [
         ("HSET", "words", ko, json.dumps(saved, ensure_ascii=False)),

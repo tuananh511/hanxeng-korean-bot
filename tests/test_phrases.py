@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bot import lesson, review, tts  # noqa: E402
-from bot.sound import RULES, TEACH_ORDER, romanize, shifts, spoken  # noqa: E402
+from bot.sound import RULES, TEACH_ORDER, reading, romanize, shifts, spoken  # noqa: E402
 from test_core import _old_word, _word, make_cfg  # noqa: E402
 from test_learning import Base  # noqa: E402
 
@@ -47,6 +47,15 @@ class SoundTest(unittest.TestCase):
         self.assertEqual(romanize(spoken("일 년")), "il lyeon")
         self.assertEqual(romanize("라면"), "ramyeon")
 
+    def test_reading_keeps_word_shape_when_linking_to_next_word(self):
+        for text, expected in {
+            "화장실 어디예요?": "hwajangsil‿eodiyeyo?", "못 알아요": "mod‿arayo", "안 와요": "an‿wayo",
+            "책 있어요": "chaeg‿isseoyo", "일 년": "il lyeon", "얼마예요?": "eolmayeyo?", "못 해요": "mo taeyo",
+            "밥 먹는 중이에요": "bam meongneun jungieyo", "이거 주세요": "igeo juseyo", "무슨 일이에요?": "museun nirieyo?",
+        }.items():
+            with self.subTest(text):
+                self.assertEqual(reading(text), expected)
+
     def test_shifts_compare_word_alone_with_word_in_phrase(self):
         first, second = shifts("밥 먹는")
         self.assertEqual(first, ("밥 먹", "bap·meok", "bam·meong", "mui"))
@@ -71,7 +80,8 @@ class ValidPhraseTest(unittest.TestCase):
             "câu mới trùng cụm": {"new_ko": "물 좀 주세요"},
             "thiếu cụm thay từ": {"swaps": [{"ko": "빵 주세요", "vi": "bánh"}]},
             "cụm thay từ trùng nghĩa": {"swaps": same_meaning},
-            "cụm quá dài": {"phrase": "물 " + "아" * 30},
+            "cụm quá dài": {"phrase": "물 한 잔만 더 주시겠어요?"},
+            "câu mới quá dài": {"new_ko": "여기 물 한 잔만 더 가져다 주시겠어요?"},
             "swaps sai kiểu": {"swaps": "x"},
         }.items():
             with self.subTest(name):
@@ -113,6 +123,15 @@ class PhraseLessonTest(Base):
         self.assertEqual(self.store.cmd("HGET", "ko_box", "밥"), "4")  # giữ tiến độ
         self.assertEqual(self.word("밥")["phrase"], "밥 좀 주세요")
         self.assertEqual(self.store.lists["ko_untested"], ["집", "물", "밥", "빵"])
+
+    def test_long_phrase_from_earlier_version_is_shortened(self):
+        self.store.cmd("SADD", "ko_seen", "커피")
+        self.store.cmd("HSET", "words", "커피", json.dumps(_word("커피") | {"phrase": "저는 아침마다 커피를 마셔요"}))
+        self.gem.generate_json.side_effect = [(_word("커피"), "m1"), (_word("물"), "m1"), (_word("밥"), "m1")]
+        self.assertIn("nâng từ cũ 커피", self.say("/hoc", update_id=1))
+        self.assertEqual(self.word("커피")["phrase"], "커피 좀 주세요")
+        self.say("/hoc", update_id=2)
+        self.assertIn("học cụm", self.say("/hoc", update_id=3))  # không còn từ nào phải soạn lại
 
     def test_upgrade_keeps_the_known_word_even_if_gemini_rewrites_it(self):
         self.seed_old("밥")
@@ -157,7 +176,7 @@ class QuestionTest(Base):
         review.ask_words(make_cfg(), self.store, self.tg, [_word("물")])
         question, _, _, explanation = self.tg.quiz.call_args.args
         self.assertNotIn("물", question)
-        self.assertEqual(explanation, "물 있어요? [mu risseoyo?] = Có nước không?")
+        self.assertEqual(explanation, "물 있어요? [mul‿isseoyo?] = Có nước không?")
         with patch("bot.review.tts_many", side_effect=lambda items: [None] * len(items)):
             review.ask_words(make_cfg(), self.store, self.tg, [_word("물")])
         self.assertIn("물 있어요?", self.tg.quiz.call_args.args[0])

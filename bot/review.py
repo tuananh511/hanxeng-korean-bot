@@ -5,7 +5,7 @@ from datetime import date
 
 from . import srs, util
 from .config import Settings
-from .sound import romanize, spoken
+from .sound import reading
 from .store import Store
 from .telegram import Telegram
 from .tts import EASY, NATURAL, tts_many
@@ -71,7 +71,7 @@ def ask_words(cfg: Settings, store: Store, tg: Telegram, words: list[dict]) -> N
             question = f"🎧 Câu {i}/{len(words)}: nghĩa là gì?"
         else:
             question = f"Câu {i}/{len(words)}: '{q['ko']}' nghĩa là gì?"
-        poll_id = tg.quiz(question, options, correct, f"{q['ko']} [{romanize(spoken(q['ko']))}] = {q['vi']}")
+        poll_id = tg.quiz(question, options, correct, f"{q['ko']} [{reading(q['ko'])}] = {q['vi']}")
         srs.remember_poll(store, poll_id, w["ko"], correct, today)
 
 

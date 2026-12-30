@@ -2,6 +2,13 @@
 
 Phiên bản theo [SemVer](https://semver.org/lang/vi/).
 
+## 0.7.4 - 2026-12-30
+
+- Dạy câu ngắn cho du khách: 1 đến 3 từ, tối đa 14 ký tự. Câu dài hơn bị loại.
+- Chủ đề đổi thành 12 tình huống du lịch (gọi món, hỏi giá, hỏi đường, taxi, khách sạn...), cứ 3 từ đổi một lần.
+- Cụm dài đã học ở các bản trước được soạn lại thành câu ngắn, xen kẽ với từ mới, giữ nguyên tiến độ.
+- Phiên âm giữ nguyên hình từ khi nối âm: `hwajangsil‿eodiyeyo` thay cho `hwajangsi reodiyeyo`.
+
 ## 0.7.3 - 2026-12-30
 
 - Sửa lỗi `/model` không chọn được model nào khi Google quá tải: chọn là lưu ngay, không gọi thử nữa. Mở menu cũng không tốn lượt.

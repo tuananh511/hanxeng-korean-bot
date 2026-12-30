@@ -1,6 +1,6 @@
 # Tiến độ
 
-Cập nhật: 2026-12-30. Phiên bản: 0.7.3.
+Cập nhật: 2026-12-30. Phiên bản: 0.7.4.
 
 ## Tình trạng một câu
 
@@ -10,7 +10,7 @@ Mã đã đủ tính năng và qua test tự động. Từ 0.7.0 bot dạy theo 
 
 | Điều | Bằng cách nào |
 |---|---|
-| Chọn chế độ, bài học, quiz, bài tổng, ngắt quãng, lệnh chat, ôn tuần, khóa chống chạy trùng | 84 test trong `tests/`, với Redis và Telegram giả |
+| Chọn chế độ, bài học, quiz, bài tổng, ngắt quãng, lệnh chat, ôn tuần, khóa chống chạy trùng | 86 test trong `tests/`, với Redis và Telegram giả |
 | Xác thực cron và webhook, che secret trong lỗi và log | Test gọi HTTP thật vào `api/send.py` trên localhost |
 | Lệnh Redis đúng cú pháp, luồng chạy trọn 12 tuần, nút bấm trùng bị chặn | `tools/simulate.py`: Redis **thật**, Telegram **giả**, bỏ qua Gemini và TTS |
 | Nhịp học | Cùng mô phỏng, trả lời đúng khoảng 80%: 84 ngày có 41 ngày kiểm tra nhanh, 29 ngày học, 12 ngày ôn tuần, 2 bài tổng; 3 từ cũ đều được nâng thành cụm |
@@ -20,7 +20,7 @@ Mã đã đủ tính năng và qua test tự động. Từ 0.7.0 bot dạy theo 
 
 ## Chưa kiểm chứng
 
-- [ ] Bản 0.7.3 build và chạy được trên Vercel (lần đầu có `uv.lock` trong repo).
+- [ ] Bản 0.7.4 build và chạy được trên Vercel (lần đầu có `uv.lock` trong repo).
 - [ ] Webhook thật nhận đủ `callback_query`, `message`, `poll_answer`.
 - [ ] Bấm "Học luôn": Gemini thật soạn cụm qua được `is_valid`, tự nhiên, đáp án nhiễu hợp lý; có đủ 2 voice; mất bao lâu (hạn mỗi lần gọi 40 giây).
 - [ ] Voice chậm 35% nghe có tự nhiên không, có còn nối âm không.
@@ -65,6 +65,7 @@ Cách thử nhanh: đặt `FORCE_MODE` lần lượt là `learn`, `review`, `exa
 |---|---|
 | cron-job.org lên lịch, không dùng GitHub Actions để chạy bot | Chủ repo chọn; Vercel chỉ cần một endpoint |
 | Dạy cả cụm, quiz khó dần tới câu mới | Chủ repo nhận ra từ học rời không nghe ra khi vào câu |
+| Chỉ dạy câu ngắn, thông dụng cho du khách | Chủ repo thấy câu của 0.7.0 quá dài |
 | Nâng cấp thẳng trên `main`, không tách nhánh | Chủ repo chọn |
 | Học bằng nghe, quiz không hiện chữ Hàn | Mục tiêu là nghe hiểu; audio lỗi mới quay về dạng có chữ |
 | Gemini sinh từ trực tiếp, không có danh sách soạn sẵn | Không phải bảo trì dữ liệu; đổi trình độ bằng một biến môi trường |

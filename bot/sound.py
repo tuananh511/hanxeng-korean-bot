@@ -1,6 +1,6 @@
 """Biến âm tiếng Hàn: viết một đằng, vào câu nghe một nẻo.
 
-`spoken` cho biết cả cụm nghe thế nào khi nói liền, `romanize` phiên âm Latin,
+`spoken` cho biết cả cụm nghe thế nào khi nói liền, `romanize` và `reading` phiên âm Latin,
 `shifts` chỉ ra chỗ nào đổi âm và theo luật nào. Tính bằng luật nên không phải tin AI.
 
 Chỉ gồm các luật đều và hay gặp. Âm phụ thuộc từ (không suy ra được từ chữ viết) nằm ở LEXICAL.
@@ -191,6 +191,32 @@ def romanize(heard: str, sep: str = "") -> str:
         prev_coda = coda
     return "".join(parts)
 
+
+
+def reading(text: str) -> str:
+    """Phiên âm cả cụm để đọc theo. Nối âm sang từ sau thì giữ nguyên hình từ và đánh dấu ‿:
+    화장실 어디예요 → hwajangsil‿eodiyeyo, dễ đọc hơn hwajangsi reodiyeyo."""
+    heard, marks = _analyse(text)
+    linked = {j for i, j, _ in marks if j == i + 2 and CLOSED[_split(text[i])[2]] and not _split(heard[i])[2]
+              and _split(text[j])[0] == "ㅇ"}
+    parts, prev_coda = [], ""
+    for i, ch in enumerate(heard):
+        if i + 1 in linked:  # khoảng trắng ngay trước âm được nối
+            moved = _split(heard[i + 1])[0]
+            parts.append(("l" if moved == "ㄹ" else ROM_ONSET[moved]) + "‿")
+        elif i in linked:
+            _, vowel, prev_coda = _split(ch)
+            parts.append(ROM_VOWEL[vowel] + ROM_CODA[CLOSED[prev_coda]])
+        elif is_hangul(ch):
+            onset, vowel, coda = _split(ch)
+            first = "l" if onset == "ㄹ" and prev_coda == "ㄹ" else ROM_ONSET[onset]
+            parts.append(first + ROM_VOWEL[vowel] + ROM_CODA[CLOSED[coda]])
+            prev_coda = coda
+        else:
+            parts.append(ch)
+            if ch != " ":
+                prev_coda = ""
+    return "".join(parts)
 
 
 def shifts(text: str) -> list[Shift]:
