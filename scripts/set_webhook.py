@@ -30,9 +30,4 @@ if __name__ == "__main__":
             allowed_updates=["callback_query", "message", "poll_answer"],
             drop_pending_updates=True,
         ))
-        print("setMyCommands:", call("setMyCommands", commands=[
-            {"command": "hoc", "description": "Học thêm 1 cụm"},
-            {"command": "tiendo", "description": "Xem tiến độ"},
-            {"command": "model", "description": "Chọn model Gemini"},
-        ]))
     print("getWebhookInfo:", call("getWebhookInfo"))

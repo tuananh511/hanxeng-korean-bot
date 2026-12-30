@@ -1,4 +1,5 @@
 """Lệnh gõ trong chat: /hoc (học thêm), /tiendo (xem tiến độ), /model (chọn model Gemini), /help."""
+import json
 from datetime import date
 
 from . import models, srs
@@ -8,15 +9,28 @@ from .gemini import GeminiClient, OutOfQuota
 from .lesson import start_lesson
 from .review import count_waiting, label, load_words
 from .store import DONE_TTL, Store, acquire, release
-from .telegram import Telegram
+from .telegram import Telegram, TelegramError
 
 EXTRA_MAX = 5  # số bài học thêm tối đa mỗi ngày: học dồn thì sẽ dồn cả bài ôn
-HELP = (
-    "🇰🇷 Mỗi sáng mình sẽ gửi bài học hoặc bài kiểm tra ngắn.\n\n"
-    "/hoc: học thêm 1 cụm ngay\n"
-    "/tiendo: xem tiến độ\n"
-    "/model: chọn model Gemini soạn bài"
-)
+COMMANDS = {  # hiện khi gõ "/" trong Telegram, và trong /help
+    "hoc": "Học thêm 1 cụm ngay",
+    "tiendo": "Xem tiến độ",
+    "model": "Chọn model Gemini miễn phí",
+}
+HELP = "🇰🇷 Mỗi sáng mình sẽ gửi bài học hoặc bài kiểm tra ngắn.\n\n" + "\n".join(
+    f"/{name}: {text}" for name, text in COMMANDS.items())
+
+
+def sync_menu(store: Store, tg: Telegram) -> None:
+    """Đăng ký menu lệnh với Telegram khi COMMANDS đổi, để deploy xong không phải chạy script nào."""
+    current = json.dumps(COMMANDS, ensure_ascii=False)
+    if store.cmd("GET", "command_menu") == current:
+        return
+    try:
+        tg.set_commands(COMMANDS)
+    except TelegramError:
+        return  # chỉ là hiển thị; lần sau thử lại
+    store.cmd("SET", "command_menu", current)
 
 
 def handle_command(

@@ -6,6 +6,7 @@ import random
 from datetime import date
 
 from . import util
+from .commands import sync_menu
 from .config import Settings
 from .exam import EXAM_MIN, learned_since_exam, learned_total
 from .recap import RECAP_MIN, RECAP_WEEKDAY, recap_words
@@ -88,6 +89,7 @@ def run_daily(cfg: Settings, store: Store | None = None, tg: Telegram | None = N
     if not acquire(store, sent_key):
         return "skip: hôm nay đã gửi hoặc đang gửi"
     try:
+        sync_menu(store, tg)
         result = _run_mode(cfg, store, tg, today)
     except Exception:
         release(store, sent_key)  # để job dự phòng thử lại

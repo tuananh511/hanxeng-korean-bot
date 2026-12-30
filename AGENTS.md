@@ -30,6 +30,7 @@ uv run --with redis python tools/simulate.py         # mô phỏng 12 tuần; c�
 - **Phần chạy mỗi sáng phải ngắn**: cron-job.org ngắt sau khoảng 30 giây. Việc dài thì gửi lời mời kèm nút, chạy trong webhook.
 - `api/` chỉ làm HTTP; logic nằm ở `bot/`.
 - Hành vi mới phải có test. Test không gọi mạng; dùng `tests/fakes.py`.
+- **Bot phải chạy được miễn phí**: không mặc định dùng model hay dịch vụ trả phí. Google ra dòng model trả phí mới thì thêm vào `_PAID` trong `bot/gemini.py`.
 - Không đoán tên model Gemini: xem bằng `/model` hoặc `scripts/check_models.py`.
 - Đổi dữ liệu Redis thì giữ tương thích với dữ liệu đang có, hoặc ghi rõ cách chuyển đổi trong `CHANGELOG.md`.
 
@@ -39,7 +40,7 @@ uv run --with redis python tools/simulate.py         # mô phỏng 12 tuần; c�
 |---|---|
 | Đổi nhịp học, xác suất | Hằng số đầu file `bot/daily.py`, `bot/review.py`, `bot/exam.py`, `bot/recap.py`; rồi chạy `tools/simulate.py` xem tỷ lệ các chế độ |
 | Đổi khoảng cách ôn lại | `INTERVALS`, `MASTERED` trong `bot/srs.py` |
-| Thêm lệnh chat | `bot/commands.py`, `HELP`, và `setMyCommands` trong `scripts/set_webhook.py` |
+| Thêm lệnh chat | `COMMANDS` và `handle_command` trong `bot/commands.py`; menu "/" và `/help` tự cập nhật theo `COMMANDS` |
 | Thêm nút bấm | Hàng nút trong `bot/daily.py`, xử lý trong `_handle_button` của `bot/webhook.py` bằng `_run_once` |
 | Thêm chế độ buổi sáng | `bot/daily.py`: hằng số, `_run_mode`, và danh sách của `FORCE_MODE` |
 | Nhận loại cập nhật Telegram mới | `allowed_updates` trong `scripts/set_webhook.py`, xử lý trong `handle_update`; nhắc chủ repo chạy lại script |

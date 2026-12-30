@@ -30,24 +30,23 @@ Bot phục vụ **một** cuộc trò chuyện (chat id của bạn). Muốn dù
 |---|---|
 | `/hoc` | Học thêm 1 cụm ngay, tối đa 5 cụm/ngày |
 | `/tiendo` | Xem tiến độ |
-| `/model` | Chọn model Gemini soạn bài |
+| `/model` | Chọn model Gemini miễn phí để soạn bài |
 
 ### Chọn model Gemini
 Không cần sửa biến môi trường hay Redeploy:
 
-1. Gõ `/model`. Bot lấy danh sách model ổn định mà Google đang mở và hiện nút, tối đa 3 bản mới nhất mỗi dòng.
-2. Bấm một model. Bot gọi thử 1 lần (tốn 1 lượt), dùng được mới lưu; không được thì báo lý do và giữ model cũ.
-3. Bấm **🔄 Tự động** để bỏ lựa chọn, quay về `GEMINI_MODELS` hoặc bản Flash mới nhất.
+1. Gõ `/model`. Bot hiện các model **miễn phí** với key của bạn, mới nhất ở trên.
+2. Bấm một model. Bot gọi thử 1 lần, dùng được mới lưu; không được thì báo lý do và giữ model cũ.
+3. **🔄 Tự động**: bỏ lựa chọn, quay về `GEMINI_MODELS`, hoặc bản Flash mới nhất rồi Flash-Lite. **🔍 Kiểm tra lại**: lập lại danh sách.
 
-| Dòng | Khi nào chọn |
-|---|---|
-| `flash` | Mặc định, cân bằng, nên dùng để soạn bài |
-| `flash-lite` | Khi hay hết lượt: nhẹ hơn, thường được nhiều lượt miễn phí hơn |
-| `pro` | Mạnh nhất, nhưng có thể không có lượt miễn phí |
+Hay hết lượt thì chọn bản có chữ `flash-lite`: nhẹ hơn nhưng thường được nhiều lượt hơn hẳn.
 
-Model bạn chọn được thử trước; lỗi hoặc hết lượt thì bot chuyển sang các model trong `GEMINI_MODELS`, rồi bản Flash mới nhất. Quiz và ôn tuần không gọi Gemini, mỗi bài học thường tốn 1 lượt. Hạn mức tính theo project Google, nên các bot dùng chung project sẽ chia nhau; xem mức của bạn ở [AI Studio](https://aistudio.google.com/rate-limit).
+**Bot biết model nào miễn phí bằng cách nào.** Google không có API trả lời câu này. Bot bỏ các dòng trả phí đã biết (Pro, Neon, Carbon), rồi gọi thử từng model còn lại; model nào Google báo hạn mức miễn phí bằng 0 thì ẩn. Mỗi lần kiểm tra tốn 1 lượt cho mỗi model, kết quả nhớ 1 ngày.
 
-Muốn `/model` hiện trong menu lệnh của Telegram thì chạy lại `scripts/set_webhook.py` (bước 3 phần Cài đặt). Không chạy thì gõ tay vẫn được.
+> [!WARNING]
+> Chỉ đúng khi project của key **chưa bật thanh toán**. Đã bật thì mọi lượt gọi đều tính tiền, kể cả model có trong danh sách. Muốn chắc chắn miễn phí, dùng key của một project không gắn thanh toán.
+
+Model bạn chọn được thử trước; lỗi hoặc hết lượt thì bot chuyển sang các model trong `GEMINI_MODELS`, rồi model tự động. Quiz và ôn tuần không gọi Gemini, mỗi bài học thường tốn 1 lượt. Hạn mức tính theo project Google, nên các bot dùng chung project sẽ chia nhau; xem mức của bạn ở [AI Studio](https://aistudio.google.com/rate-limit).
 
 ## Cách hoạt động
 ```mermaid
@@ -103,7 +102,7 @@ Có thể thêm một job dự phòng sau đó 30 phút: hôm nào đã gửi r�
 | `WEBHOOK_SECRET` | ✅ cho nút bấm | Khóa Telegram gửi kèm webhook (chỉ gồm `A-Z a-z 0-9 _ -`) |
 | `GEMINI_API_KEY` | ✅ | Key Google AI Studio |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | ✅ | Lấy ở mục REST API của database |
-| `GEMINI_MODELS` | | Các model ưu tiên, cách nhau bằng dấu phẩy. Trống = tự chọn bản Flash mới nhất. Model chọn bằng `/model` được ưu tiên hơn |
+| `GEMINI_MODELS` | | Các model ưu tiên, cách nhau bằng dấu phẩy. Trống = tự chọn bản Flash mới nhất, rồi Flash-Lite. Model chọn bằng `/model` được ưu tiên hơn |
 | `LEVEL` | | Trình độ, mặc định `TOPIK I (người mới bắt đầu)` |
 | `TTS_VOICE` | | Giọng đọc, mặc định `ko-KR-SunHiNeural` |
 | `FORCE_MODE` | | Chỉ để test: `learn`, `review`, `exam` hoặc `recap` |
@@ -111,7 +110,7 @@ Có thể thêm một job dự phòng sau đó 30 phút: hôm nào đã gửi r�
 ## Phát triển
 ```bash
 uv run python -m unittest discover -s tests                 # test, không cần secret hay mạng
-uv run --env-file .env python scripts/check_models.py       # xem model Gemini khả dụng
+uv run --env-file .env python scripts/check_models.py       # xem model Gemini miễn phí, gọi thử mỗi model 1 lần
 uv run --env-file .env python scripts/local_run.py          # chạy thật 1 lần: gửi tin thật, ghi Redis thật
 ```
 Muốn làm tiếp dự án (người hay AI): bắt đầu từ [`AGENTS.md`](AGENTS.md), tình trạng hiện tại ở [`PROGRESS.md`](PROGRESS.md), thay đổi theo phiên bản ở [`CHANGELOG.md`](CHANGELOG.md).
@@ -120,6 +119,7 @@ Muốn làm tiếp dự án (người hay AI): bắt đầu từ [`AGENTS.md`](A
 | Hiện tượng | Cách xử lý |
 |---|---|
 | Lệnh `/hoc`, `/tiendo` không phản hồi, hoặc trả lời quiz mà tiến độ không đổi | Chạy lại `set_webhook.py https://<project>.vercel.app/` để nhận đủ loại cập nhật |
+| Gõ `/` không thấy lệnh mới | Gửi một lệnh bất kỳ (vd `/tiendo`) để bot tự đăng ký menu, rồi đóng và mở lại khung chat |
 | Bấm nút không phản hồi | `set_webhook.py info`, xem `last_error_message` |
 | Bot báo hết lượt gọi Gemini | Đợi, hoặc gõ `/model` đổi sang một bản Flash-Lite |
 | Bot báo model Gemini lỗi | Gõ `/model` chọn model khác, hoặc bấm "Tự động" |

@@ -2,6 +2,15 @@
 
 Phiên bản theo [SemVer](https://semver.org/lang/vi/).
 
+## 0.7.2 - 2026-12-30
+
+- `/model` chỉ hiện model **miễn phí**: bỏ Pro, Neon, Carbon, rồi gọi thử từng model còn lại. Kết quả nhớ 1 ngày, có nút kiểm tra lại.
+- Thấy được các model đặt tên kiểu mới như `gemini-helium`, `gemini-4-hydrogen`; bản 0.7.1 bỏ sót.
+- Menu lệnh khi gõ "/" tự cập nhật sau khi deploy, không cần chạy `scripts/set_webhook.py`.
+- Chế độ tự động: hết lượt Flash thì dùng tiếp Flash-Lite.
+- Chờ Gemini tối đa 60 giây vì model mới suy nghĩ lâu hơn; quá giờ thì sang model khác. Bỏ tham số `temperature`, model mới không dùng.
+- Khóa Redis mới: `free_models`, `command_menu`.
+
 ## 0.7.1 - 2026-12-30
 
 - Hết lượt gọi Gemini (429) được báo đúng là hết lượt, kèm giờ có lại, thay vì "model bị gỡ" hoặc "bấm lại để thử".

@@ -2,7 +2,7 @@
 from typing import Callable
 
 from . import models, srs, util
-from .commands import handle_command
+from .commands import handle_command, sync_menu
 from .config import Settings
 from .daily import exam_invite_rows, invite_rows, recap_invite_rows
 from .exam import send_exam
@@ -25,6 +25,7 @@ def handle_update(
 
     store = store or Store(cfg.redis_url, cfg.redis_token)
     tg = tg or Telegram(cfg.telegram_token, cfg.chat_id)
+    sync_menu(store, tg)
 
     if answer := update.get("poll_answer"):
         return srs.record_answer(store, answer["poll_id"], answer.get("option_ids") or [], util.today_vn())

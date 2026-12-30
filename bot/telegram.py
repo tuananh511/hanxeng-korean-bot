@@ -71,6 +71,11 @@ class Telegram:
         except TelegramError:
             pass
 
+    def set_commands(self, commands: dict[str, str]):
+        """Đặt danh sách lệnh hiện ra khi gõ "/"."""
+        self._post("setMyCommands", json={
+            "commands": [{"command": name, "description": text} for name, text in commands.items()]})
+
     def voice(self, audio: bytes, caption: str):
         self._post(
             "sendVoice",

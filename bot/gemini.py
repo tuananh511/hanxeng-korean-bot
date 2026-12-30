@@ -5,20 +5,19 @@ from typing import Callable, Iterator
 import requests
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
-# chỉ lấy tên "sạch" của bản ổn định, loại preview, tts, image...
-_NAME = re.compile(r"gemini-(\d+(?:\.\d+)?)-(flash|flash-lite|pro)")
-
-
-def model_kind(name: str) -> str | None:
-    """'flash', 'flash-lite' hoặc 'pro'; None nếu không phải tên model bot dùng được."""
-    match = _NAME.fullmatch(name)
-    return match.group(2) if match else None
+# Google đổi cách đặt tên liên tục (gemini-3.8-flash, gemini-4-hydrogen, gemini-helium), nên không lọc theo
+# danh sách tên được phép mà loại những thứ chắc chắn không hợp.
+_VERSION = re.compile(r"gemini-(\d+(?:\.\d+)?)-")
+_NOT_TEXT = re.compile(
+    r"-(image|tts|live|audio|embedding|robotics|computer|transcribe|omni|decision|translate|research)\b")
+_UNSTABLE = re.compile(r"-(preview|exp|experimental|latest)\b|-\d{3}$")       # bản thử, tên trỏ động, bản đánh số
+_PAID = re.compile(r"-(pro|neon|carbon|argon)\b")  # bảng giá Google 12/2026: không có lượt miễn phí
 
 
 def available_models(api_key: str) -> list[str]:
-    """Hỏi ListModels: các model ổn định đang có, bản mới nhất trước.
+    """Hỏi ListModels: các model soạn chữ, ổn định, không thuộc dòng trả phí. Bản mới nhất trước.
 
-    Có trong danh sách chưa chắc còn lượt gọi; muốn chắc thì dùng try_model.
+    ListModels không cho biết model nào miễn phí với key này; muốn chắc thì dùng probe.
     """
     r = requests.get(
         f"{BASE}/models",
@@ -27,36 +26,52 @@ def available_models(api_key: str) -> list[str]:
         timeout=10,
     )
     r.raise_for_status()
-    found = []
-    for m in r.json().get("models", []):
-        match = _NAME.fullmatch(m["name"].removeprefix("models/"))
-        if match and "generateContent" in m.get("supportedGenerationMethods", []):
-            found.append((tuple(int(p) for p in match.group(1).split(".")), match.group(0)))
-    return [name for _, name in sorted(found, key=lambda item: item[0], reverse=True)]
+    names = [
+        name for m in r.json().get("models", [])
+        if (name := m["name"].removeprefix("models/")).startswith("gemini-")
+        and "generateContent" in m.get("supportedGenerationMethods", [])
+        and not (_NOT_TEXT.search(name) or _UNSTABLE.search(name) or _PAID.search(name))
+    ]
+
+    def newest_first(name: str):
+        match = _VERSION.match(name)
+        # tên không có số (gemini-helium) là kiểu đặt tên mới nhất
+        version = tuple(int(p) for p in match.group(1).split(".")) if match else (float("inf"),)
+        return tuple(-p for p in version), name
+
+    return sorted(set(names), key=newest_first)
 
 
-def discover_latest_flash(api_key: str) -> str | None:
-    return next((name for name in available_models(api_key) if model_kind(name) == "flash"), None)
+def automatic_models(api_key: str) -> list[str]:
+    """Model tự chọn khi không ai chọn: Flash mới nhất, rồi Flash-Lite mới nhất vì được nhiều lượt miễn phí hơn."""
+    names = available_models(api_key)
+    picks = (next((n for n in names if n.endswith(tail)), None) for tail in ("-flash", "-flash-lite"))
+    return [name for name in picks if name]
 
 
-def try_model(api_key: str, model: str) -> str | None:
-    """Gọi thử một câu rất ngắn. None là dùng được, không thì trả lý do bằng tiếng Việt."""
+OK, BUSY, PAID, CLOSED, UNKNOWN = "ok", "busy", "paid", "closed", "unknown"
+
+
+def probe(api_key: str, model: str) -> str:
+    """Gọi thử một câu rất ngắn (tốn 1 lượt).
+
+    OK dùng được; BUSY hết lượt tạm thời; PAID gói miễn phí không có lượt nào; CLOSED Google không cho key này dùng;
+    UNKNOWN không rõ vì lỗi mạng hay máy chủ.
+    """
     try:
         r = requests.post(
             f"{BASE}/models/{model}:generateContent",
             headers={"x-goog-api-key": api_key},
             json={"contents": [{"parts": [{"text": "Trả lời đúng một chữ: ok"}]}]},
-            timeout=30,
+            timeout=20,
         )
     except requests.RequestException:
-        return "không kết nối được hoặc trả lời quá chậm"
+        return UNKNOWN
     if r.status_code < 400:
-        return None
-    return {
-        429: "đang hết lượt, hoặc gói của bạn không có lượt cho model này",
-        404: "Google không còn mở model này",
-        403: "key không có quyền dùng",
-    }.get(r.status_code, f"lỗi HTTP {r.status_code}")
+        return OK
+    if r.status_code == 429:  # hạn mức bằng 0 nghĩa là model này không có gói miễn phí
+        return PAID if re.search(r"limit: 0\b", r.text) else BUSY
+    return CLOSED if r.status_code in (400, 403, 404) else UNKNOWN
 
 
 class OutOfQuota(RuntimeError):
@@ -80,11 +95,10 @@ class GeminiClient:
             yield m
         # chỉ chạy tới đây khi mọi model cấu hình đều thất bại (generator lazy)
         try:
-            auto = discover_latest_flash(self._key)
+            automatic = automatic_models(self._key)
         except requests.RequestException:
-            auto = None
-        if auto and auto not in seen:
-            yield auto
+            automatic = []
+        yield from (m for m in automatic if m not in seen)
 
     def _call(self, model: str, prompt: str, schema: dict) -> dict:
         r = requests.post(
@@ -95,10 +109,9 @@ class GeminiClient:
                 "generationConfig": {
                     "responseMimeType": "application/json",
                     "responseSchema": schema,
-                    "temperature": 1.0,
                 },
             },
-            timeout=30,  # bài học dài; chỉ gọi trong webhook nên không vướng hạn 30 giây của cron
+            timeout=60,  # model mới suy nghĩ lâu; chỉ gọi trong webhook nên không vướng hạn 30 giây của cron
         )
         r.raise_for_status()
         return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
@@ -117,6 +130,9 @@ class GeminiClient:
                     if e.response.status_code == 429:
                         self.out_of_quota.add(model)
                     break  # lỗi HTTP thì sang model khác, không thử lại model này
+                except requests.Timeout:
+                    errors.append(f"{model}: quá 60 giây")
+                    break  # thử lại cũng dễ chậm như vậy: sang model khác cho kịp giới hạn của Vercel
                 except (requests.RequestException, ValueError, KeyError, IndexError) as e:
                     errors.append(f"{model}: {type(e).__name__}")
                     continue

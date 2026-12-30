@@ -17,7 +17,7 @@
 - `exam:<ngày>` → khóa `exam:<ngày>` (NX) → `bot.exam.send_exam()`:
   chọn ngẫu nhiên tối đa 10 từ trong toàn bộ `ko_seen` → mỗi từ 1 voice + 1 poll → ghi `exam_base`, bỏ các từ đã hỏi khỏi `ko_untested`
 - `recap:<ngày>` → khóa `recap:<ngày>` (NX) → `bot.recap.send_recap()`: 1 voice ghép Hàn, Việt, Hàn chậm, Hàn cho từng cụm, kèm danh sách cụm (nghĩa bị che)
-- `model:<tên>` → `bot.models.choose()`: gọi thử model, được thì lưu `gemini_model`; `model:auto` thì xóa. Nút này không hết hạn theo ngày
+- `model:<tên>` → `bot.models.choose()`: gọi thử model, được thì lưu `gemini_model`; `model:auto` thì xóa; `model:scan` thì kiểm tra lại danh sách. Nút này không hết hạn theo ngày
 - `poll_answer` → `bot.srs.record_answer()`: tra `poll:<id>` xem poll hỏi từ nào, cập nhật bậc và ngày hỏi lại
 - `message` → `bot.commands.handle_command()`: `/hoc`, `/tiendo`, `/model`, `/help`; chữ thường thì bỏ qua
 - Nút của ngày cũ, hoặc bấm từ chat khác: bỏ qua
@@ -63,7 +63,7 @@ xong mới kéo dài thành 2 ngày. Hàm bị ngắt giữa chừng thì khóa 
 | bot/recap.py | Ôn cuối tuần bằng voice |
 | bot/srs.py | Lặp lại ngắt quãng: ghi câu trả lời, tính ngày hỏi lại, tìm từ yếu |
 | bot/commands.py | Lệnh /hoc, /tiendo, /model, /help |
-| bot/models.py | Danh sách model đang có, chọn model trong chat, thứ tự model để thử |
+| bot/models.py | Lọc model miễn phí, chọn model trong chat, thứ tự model để thử |
 | bot/webhook.py | Kiểm tra đúng chat, phân loại cập nhật, xử lý nút bấm, khóa chống bấm đúp |
 | bot/gemini.py | Gọi Gemini, danh sách model, tự phát hiện model, thử lại |
 | bot/tts.py | edge-tts (chính), Google Translate TTS (dự phòng), ba tốc độ SLOW, EASY, NATURAL; đọc song song |
@@ -96,6 +96,8 @@ xong mới kéo dài thành 2 ngày. Hàm bị ngắt giữa chừng thì khóa 
 | ko_untested | list | Từ đã học nhưng chưa kiểm tra, theo thứ tự học |
 | words | hash ko → JSON {ko, rom, vi, wrong_vi}; từ 0.7 thêm form, phrase, phrase_vi, swaps, new_ko, new_vi, wrong_phrase_vi, wrong_new_vi, tip | Dữ liệu để tạo quiz. Không có `phrase` là từ cũ chưa nâng. `wrong_vi` giữ lại cho trường hợp rollback |
 | gemini_model | string | Model chọn bằng /model; không có = theo GEMINI_MODELS hoặc tự động |
+| free_models | string JSON, TTL 1 ngày | Model miễn phí tìm được ở lần kiểm tra gần nhất |
+| command_menu | string JSON | Menu lệnh đã đăng ký với Telegram; khác `COMMANDS` thì đăng ký lại |
 | lesson_count | string (số) | Số bài đã học từ 0.7, để xen kẽ từ cũ và từ mới |
 
 ## Quyết định thiết kế
@@ -106,7 +108,8 @@ xong mới kéo dài thành 2 ngày. Hàm bị ngắt giữa chừng thì khóa 
 - Biến âm tính bằng luật, không hỏi Gemini, vì sai là dạy sai. Không dùng thư viện g2p vì cần MeCab, khó chạy trên Vercel.
 - Học bằng nghe: quiz hỏi bằng audio, không hiện chữ Hàn; audio lỗi thì quiz quay về dạng có chữ.
 - Nút hỏi hứng cần webhook; webhook luôn trả 200 để Telegram không gửi lại cú bấm, lỗi xử lý bằng khóa NX + nhả khóa khi lỗi.
-- Model Gemini: model chọn bằng /model → GEMINI_MODELS → tự phát hiện flash mới nhất qua ListModels → báo Telegram khi phải đổi.
+- Model Gemini: model chọn bằng /model → GEMINI_MODELS → tự động: Flash mới nhất, rồi Flash-Lite mới nhất → báo Telegram khi phải đổi.
+- Lọc model miễn phí bằng cách loại dòng trả phí đã biết rồi gọi thử, vì ListModels không cho biết. Lọc theo kiểu loại trừ, vì Google đổi cách đặt tên (gemini-helium không còn chữ flash). Lỗi 429 có `limit: 0` nghĩa là không có gói miễn phí.
 - Secret chỉ nằm ở Vercel env (hoặc `.env` trên máy), không bao giờ commit. Xem SECURITY.md.
 - sendPoll gửi cả `correct_option_ids` (Bot API ≥ 9.6) lẫn `correct_option_id` (tên cũ).
 

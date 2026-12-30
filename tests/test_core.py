@@ -14,8 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bot import daily, exam, lesson, review, webhook  # noqa: E402
 from bot.config import Settings  # noqa: E402
-from bot.gemini import GeminiClient, OutOfQuota, discover_latest_flash  # noqa: E402
+from bot.gemini import GeminiClient, OutOfQuota, automatic_models  # noqa: E402
 from bot.models import preferred  # noqa: E402
+from bot.telegram import TelegramError  # noqa: E402
 from fakes import FakeStore  # noqa: E402
 
 TODAY = date(2026, 12, 5)
@@ -60,7 +61,7 @@ def _tap(data, chat=CHAT):
 
 
 class GeminiTest(unittest.TestCase):
-    def test_discover_picks_highest_plain_flash(self):
+    def test_automatic_picks_latest_flash_then_latest_lite(self):
         models = {"models": [
             _model("gemini-2.5-flash"),
             _model("gemini-3.8-flash"),
@@ -69,7 +70,7 @@ class GeminiTest(unittest.TestCase):
             _model("gemini-3.10-flash", ("embedContent",)),
         ]}
         with patch("bot.gemini.requests.get", return_value=_resp(200, models)):
-            self.assertEqual(discover_latest_flash("k"), "gemini-3.8-flash")
+            self.assertEqual(automatic_models("k"), ["gemini-3.8-flash", "gemini-3.9-flash-lite"])
 
     def test_fallback_to_discovered_model_when_configured_fails(self):
         ok = {"candidates": [{"content": {"parts": [{"text": '{"ko": "물"}'}]}}]}
@@ -126,48 +127,83 @@ class QuotaTest(unittest.TestCase):
 
 
 class ModelMenuTest(unittest.TestCase):
-    LISTING = {"models": [
-        *(_model(f"gemini-{v}-flash") for v in ("2.5", "3.5", "3.6", "3.8")), _model("gemini-3.5-flash-lite"),
-        _model("gemini-3.5-pro"), _model("gemini-3.9-flash-preview"), _model("gemini-3.8-flash-tts"), _model("gemma-4"),
-    ]}
+    FREE = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
+    HIDDEN = [  # trả phí, không soạn chữ, hoặc không ổn định
+        "gemini-4-carbon", "gemini-4-neon", "gemini-2.5-pro", "gemini-3.1-pro-preview", "gemini-3-flash-preview",
+        "gemini-flash-latest", "gemini-3.8-flash-tts", "gemini-2.5-flash-image", "gemini-3.8-live", "gemini-embedding-2",
+        "gemini-omni-1.1-flash", "gemini-decision-2", "gemini-2.0-flash-001", "gemma-4"]
+    NO_FREE_QUOTA = "Quota exceeded for metric: generate_content_free_tier_requests, limit: 0, model: x"
+    USED_UP = "Quota exceeded for metric: generate_content_free_tier_requests, limit: 20, model: x"
 
     def setUp(self):
-        self.store, self.tg, self.status = FakeStore(), MagicMock(), 200
-        for p in (patch("bot.gemini.requests.get", side_effect=lambda *a, **k: _resp(200, self.LISTING)),
-                  patch("bot.gemini.requests.post", side_effect=lambda *a, **k: _resp(self.status))):
+        self.store, self.tg, self.answers, self.probed = FakeStore(), MagicMock(), {}, []
+        listing = {"models": [_model(n) for n in reversed(self.FREE + self.HIDDEN)]}
+
+        def fake_post(url, **kw):
+            name = url.rsplit("/", 1)[1].split(":")[0]
+            self.probed.append(name)
+            status, text = self.answers.get(name, (200, ""))
+            response = _resp(status)
+            response.text = text
+            return response
+
+        for p in (patch("bot.gemini.requests.get", side_effect=lambda *a, **k: _resp(200, listing)),
+                  patch("bot.gemini.requests.post", side_effect=fake_post)):
             p.start()
             self.addCleanup(p.stop)
 
-    def menu(self, update_id=1, **cfg):
-        update = {"update_id": update_id, "message": {"text": "/model", "chat": {"id": int(CHAT)}}}
+    def menu(self, **cfg):
+        self.count = getattr(self, "count", 0) + 1
+        update = {"update_id": self.count, "message": {"text": "/model", "chat": {"id": int(CHAT)}}}
         webhook.handle_update(make_cfg(**cfg), update, self.store, self.tg)
         call = self.tg.text.call_args
-        return call.args[0], [row[0] for row in call.kwargs["rows"]]
+        rows = call.kwargs.get("rows") or []
+        return call.args[0], [data.removeprefix("model:") for row in rows for _, data in row]
 
     def tap(self, name):
         return webhook.handle_update(make_cfg(), _tap(f"model:{name}"), self.store, self.tg)
 
-    def test_menu_lists_newest_stable_models_and_current_choice(self):
+    def test_menu_shows_only_free_text_models_newest_first(self):
         text, buttons = self.menu()
         self.assertIn("m1 (theo GEMINI_MODELS)", text)
-        self.assertEqual([data for _, data in buttons], [
-            "model:gemini-3.8-flash", "model:gemini-3.6-flash", "model:gemini-3.5-flash",
-            "model:gemini-3.5-flash-lite", "model:gemini-3.5-pro", "model:auto"])
-        self.assertTrue(all(len(data.encode()) <= 64 for _, data in buttons))  # giới hạn callback_data của Telegram
-        self.assertIn("tự động", self.menu(2, gemini_models=())[0])
+        self.assertEqual(buttons, [*self.FREE, "auto", "scan"])
+        self.assertTrue(all(len(f"model:{b}".encode()) <= 64 for b in buttons))  # giới hạn của Telegram
+        self.assertIn("tự động", self.menu(gemini_models=())[0])
+
+    def test_models_without_free_quota_or_closed_are_hidden_but_used_up_ones_stay(self):
+        self.answers = {"gemini-helium": (429, self.NO_FREE_QUOTA), "gemini-3.6-flash": (404, ""),
+                        "gemini-3.8-flash": (429, self.USED_UP)}
+        self.assertEqual(self.menu()[1], ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", "auto", "scan"])
+
+    def test_scan_is_remembered_until_asked_again(self):
+        self.menu()
+        self.menu()
+        self.assertEqual(sorted(self.probed), sorted(self.FREE))
+        self.answers = {"gemini-helium": (429, self.NO_FREE_QUOTA)}
+        self.tap("scan")
+        self.assertNotIn("gemini-helium", self.menu()[1])
+        self.assertEqual(len(self.probed), 2 * len(self.FREE))
+
+    def test_uncertain_scan_is_not_remembered(self):
+        self.answers = {"gemini-helium": (503, "")}
+        self.assertIn("gemini-helium", self.menu()[1])
+        self.assertIsNone(self.store.cmd("GET", "free_models"))
 
     def test_choice_is_used_first_and_auto_restores_config(self):
         self.assertTrue(self.tap("gemini-3.5-flash-lite").startswith("ok"))
         self.assertEqual(preferred(make_cfg(), self.store), ("gemini-3.5-flash-lite", "m1"))
-        self.assertIn(("✅ gemini-3.5-flash-lite", "model:gemini-3.5-flash-lite"), self.menu()[1])
+        self.menu()
+        labels = [text for row in self.tg.text.call_args.kwargs["rows"] for text, _ in row]
+        self.assertIn("✅ gemini-3.5-flash-lite", labels)
         self.tap("auto")
         self.assertEqual(preferred(make_cfg(), self.store), ("m1",))
 
     def test_unusable_model_is_not_saved(self):
         self.tap("gemini-3.8-flash")
-        self.status = 429
-        self.assertTrue(self.tap("gemini-3.5-pro").startswith("failed"))
-        self.assertIn("hết lượt", self.tg.edit_text.call_args.args[1])
+        for answer, reason in ((self.USED_UP, "đang hết lượt"), (self.NO_FREE_QUOTA, "không có lượt miễn phí")):
+            self.answers = {"gemini-helium": (429, answer)}
+            self.assertTrue(self.tap("gemini-helium").startswith("failed"))
+            self.assertIn(reason, self.tg.edit_text.call_args.args[1])
         self.assertEqual(self.store.cmd("GET", "gemini_model"), "gemini-3.8-flash")
         self.assertTrue(self.tap("../x").startswith("ignored"))
 
@@ -181,9 +217,27 @@ class ModelMenuTest(unittest.TestCase):
 
     def test_list_failure_is_explained(self):
         with patch("bot.gemini.requests.get", side_effect=requests.ConnectionError):
-            webhook.handle_update(make_cfg(), {"update_id": 9, "message": {"text": "/model", "chat": {"id": int(CHAT)}}},
-                                  self.store, self.tg)
-        self.assertIn("Chưa lấy được", self.tg.text.call_args.args[0])
+            self.assertIn("Chưa lấy được", self.menu()[0])
+
+    def test_slow_model_is_not_tried_twice(self):
+        with patch.object(GeminiClient, "_call", side_effect=[requests.Timeout, {"x": 1}]) as call:
+            self.assertEqual(GeminiClient("k", ("slow", "next")).generate_json("p", {}, lambda w: True)[1], "next")
+        self.assertEqual(call.call_count, 2)
+
+
+class CommandMenuTest(unittest.TestCase):
+    def test_menu_is_registered_once_after_deploy_and_retried_after_failure(self):
+        store, tg = FakeStore(), MagicMock()
+        tg.set_commands.side_effect = [TelegramError("setMyCommands: HTTP 500"), None]
+        for i in range(4):
+            webhook.handle_update(make_cfg(), {"update_id": i, "message": {"text": "x", "chat": {"id": int(CHAT)}}}, store, tg)
+        self.assertEqual(tg.set_commands.call_count, 2)
+        self.assertIn("model", tg.set_commands.call_args.args[0])
+
+    def test_morning_run_registers_menu_too(self):
+        tg = MagicMock()
+        daily.run_daily(make_cfg(), FakeStore(), tg)
+        tg.set_commands.assert_called_once()
 
 
 class ValidateTest(unittest.TestCase):
