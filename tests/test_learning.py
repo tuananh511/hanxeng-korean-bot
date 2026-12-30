@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from bot import commands, daily, recap, review, srs, webhook  # noqa: E402
+from bot import commands, daily, recap, review, srs, tts, webhook  # noqa: E402
 from fakes import FakeStore  # noqa: E402
 from test_core import CHAT, _tap, _word, make_cfg  # noqa: E402
 
@@ -27,7 +27,7 @@ class Base(unittest.TestCase):
 
         def fake_tts(items):
             self.spoken.append(items)
-            return [text.encode() for text, _ in items]
+            return [text.encode() for text, *_ in items]
 
         for p in (patch("bot.util.today_vn", side_effect=lambda: self.today),
                   *(patch(f"bot.{m}.tts_many", side_effect=fake_tts) for m in ("lesson", "review", "recap"))):
@@ -112,7 +112,7 @@ class SrsTest(Base):
 
 class CommandTest(Base):
     def test_hoc_teaches_and_telegram_retry_is_ignored(self):
-        self.assertTrue(self.say("/hoc", 7).startswith("ok: học từ #1"))
+        self.assertTrue(self.say("/hoc", 7).startswith("ok: học cụm #1"))
         self.assertEqual(self.say("/hoc", 7), "duplicate")
         self.assertEqual(self.gem.generate_json.call_count, 1)
 
@@ -162,11 +162,11 @@ class RecapTest(Base):
         self.today = SAT + timedelta(days=8)
         self.learn(2)
         out = self.handle(_tap(f"recap:{self.today}"))
-        self.assertEqual(out, "ok: ôn tuần 2 từ")
+        self.assertEqual(out, "ok: ôn tuần 2 cụm")
         audio = self.tg.voice.call_args.args[0].decode()
-        self.assertIn("단어1nghĩa1단어1", audio)
+        self.assertIn("단어1 좀 주세요Cho tôi nghĩa1단어1 좀 주세요", audio)
         self.assertNotIn("단어0", audio)
-        self.assertIn(("nghĩa1", recap.VI_VOICE), self.spoken[-1])
+        self.assertIn(("Cho tôi nghĩa1", recap.VI_VOICE, tts.NATURAL), self.spoken[-1])
         self.assertEqual(self.handle(_tap(f"recap:{self.today}")), "duplicate")
 
     def test_recap_adds_words_often_wrong(self):

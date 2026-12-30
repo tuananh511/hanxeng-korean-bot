@@ -39,8 +39,17 @@ def _model(name, methods=("generateContent",)):
 
 
 def _word(ko="물", vi="nước"):
-    return {"ko": ko, "rom": "mul", "vi": vi, "ex_ko": f"{ko} 주세요", "ex_vi": "ví dụ",
-            "tip": "tip", "wrong_vi": ["lửa", "gió", "đất"]}
+    """Bài hợp lệ như Gemini trả về, có cụm, cụm thay từ và câu mới."""
+    return {"ko": ko, "vi": vi, "form": ko, "phrase": f"{ko} 좀 주세요", "phrase_vi": f"Cho tôi {vi}", "tip": "tip",
+            "swaps": [{"ko": "이거 좀 주세요", "vi": "Cho tôi cái này"}, {"ko": "빵 좀 주세요", "vi": "Cho tôi bánh mì"}],
+            "new_ko": f"{ko} 있어요?", "new_vi": f"Có {vi} không?",
+            "wrong_phrase_vi": ["Cho tôi lửa", "Cho tôi gió", "Cho tôi đất"],
+            "wrong_new_vi": ["Có lửa không?", "Có gió không?", "Có đất không?"]}
+
+
+def _old_word(ko="밥", vi="cơm"):
+    """Dữ liệu bản trước 0.7: chỉ có từ rời."""
+    return {"ko": ko, "rom": "bap", "vi": vi, "wrong_vi": ["lửa", "gió", "đất"]}
 
 
 def _tap(data, chat=CHAT):
@@ -76,13 +85,12 @@ class GeminiTest(unittest.TestCase):
 
 class ValidateTest(unittest.TestCase):
     def test_filters_wrong_answers(self):
-        w = {"ko": "물", "rom": "mul", "vi": "nước", "ex_ko": "a", "ex_vi": "b", "tip": "t",
-             "wrong_vi": ["nước", "lửa", "", "gió", "đất"]}
+        w = _word() | {"wrong_phrase_vi": ["cho tôi nước", "lửa", "", "gió", "đất"]}
         self.assertTrue(lesson.is_valid(w))
-        self.assertEqual(w["wrong_vi"], ["lửa", "gió", "đất"])
+        self.assertEqual(w["wrong_phrase_vi"], ["lửa", "gió", "đất"])
 
     def test_rejects_missing_fields(self):
-        self.assertFalse(lesson.is_valid({"ko": "물", "wrong_vi": ["a", "b", "c"]}))
+        self.assertFalse(lesson.is_valid({"ko": "물", "wrong_phrase_vi": ["a", "b", "c"]}))
 
 
 class ChooseModeTest(unittest.TestCase):
@@ -141,7 +149,7 @@ class FlowTest(unittest.TestCase):
 
     def test_tap_learn_sends_lesson_without_quiz_and_queues_word(self):
         out = self._learn_via_button()
-        self.assertTrue(out.startswith("ok: học từ #1"))
+        self.assertTrue(out.startswith("ok: học cụm #1"))
         self.assertEqual(self.tg.voice.call_count, 2)
         self.tg.quiz.assert_not_called()
         self.assertEqual(self.store.lists["ko_untested"], ["물"])
@@ -210,7 +218,7 @@ class FlowTest(unittest.TestCase):
 
     def test_force_exam_with_no_words_falls_back_to_learn_invite(self):
         out = daily.run_daily(make_cfg(force_mode="exam"), self.store, self.tg)
-        self.assertIn("học từ #1", out)
+        self.assertIn("lời mời học", out)
 
     def test_tap_exam_sends_sample_of_all_words_and_resets_counter(self):
         self._seed_words(25, untested=3)

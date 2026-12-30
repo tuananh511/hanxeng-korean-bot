@@ -6,14 +6,14 @@ from .config import Settings
 from .exam import EXAM_MIN, learned_since_exam, learned_total
 from .gemini import GeminiClient
 from .lesson import start_lesson
-from .review import count_waiting, load_words
+from .review import count_waiting, label, load_words
 from .store import DONE_TTL, Store, acquire, release
 from .telegram import Telegram
 
-EXTRA_MAX = 5  # số từ học thêm tối đa mỗi ngày: học dồn thì sẽ dồn cả bài ôn
+EXTRA_MAX = 5  # số bài học thêm tối đa mỗi ngày: học dồn thì sẽ dồn cả bài ôn
 HELP = (
     "🇰🇷 Mỗi sáng mình sẽ gửi bài học hoặc bài kiểm tra ngắn.\n\n"
-    "/hoc: học thêm 1 từ mới ngay\n"
+    "/hoc: học thêm 1 cụm ngay\n"
     "/tiendo: xem tiến độ"
 )
 
@@ -41,7 +41,7 @@ def handle_command(
 def _extra_lesson(cfg, store, tg, gemini, today: date) -> str:
     count_key = f"extra:{today.isoformat()}"
     if int(store.cmd("GET", count_key) or 0) >= EXTRA_MAX:
-        tg.text(f"Hôm nay bạn đã học thêm {EXTRA_MAX} từ rồi, giỏi quá! Để đầu óc nghỉ, mai học tiếp nhé 😊")
+        tg.text(f"Hôm nay bạn đã học thêm {EXTRA_MAX} cụm rồi, giỏi quá! Để đầu óc nghỉ, mai học tiếp nhé 😊")
         return "limit"
     if not acquire(store, "extra_running"):
         tg.text("⏳ Mình đang soạn một bài rồi, đợi chút nhé.")
@@ -79,5 +79,5 @@ def progress(store: Store, today: date) -> str:
     lines.append(f"📝 Kiểm tra tổng: còn {left} từ nữa" if left > 0 else "📝 Kiểm tra tổng: sắp tới rồi!")
     hard = load_words(store, srs.hardest(store, 3))
     if hard:
-        lines += ["", "💪 Từ hay sai:", *(f"• {w['ko']} [{w['rom']}] = {w['vi']}" for w in hard)]
+        lines += ["", "💪 Hay nghe nhầm:", *(f"• {ko} = {vi}" for ko, vi in map(label, hard))]
     return "\n".join(lines)

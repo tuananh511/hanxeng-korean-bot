@@ -61,7 +61,7 @@ class GeminiClient:
                     "temperature": 1.0,
                 },
             },
-            timeout=15,
+            timeout=30,  # bài học dài; chỉ gọi trong webhook nên không vướng hạn 30 giây của cron
         )
         r.raise_for_status()
         return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])

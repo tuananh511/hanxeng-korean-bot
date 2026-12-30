@@ -1,22 +1,29 @@
 # HanXeng_bot 🇰🇷
 
-Bot Telegram dạy tiếng Hàn cho người Việt, mỗi ngày khoảng 1 phút, học chủ yếu bằng **nghe**.
+Bot Telegram dạy tiếng Hàn cho người Việt, mỗi ngày khoảng 1 phút, học **cả cụm** và chủ yếu bằng **nghe**.
 
-*A Telegram bot that teaches Vietnamese speakers one Korean word a day through audio. Runs serverless on Vercel with Gemini, edge-tts and Upstash Redis.*
+*A Telegram bot that teaches Vietnamese speakers Korean in ready-to-say phrases, showing how sounds change in connected speech. Runs serverless on Vercel with Gemini, edge-tts and Upstash Redis.*
 
 ## Bot làm gì
 Mỗi sáng bot tự chọn một trong các chế độ:
 
 | Chế độ | Nội dung |
 |---|---|
-| 📚 Học | Hỏi bạn có hứng học không. Bấm "Học luôn" thì Gemini sinh 1 từ mới, kèm voice của từ và câu ví dụ |
-| 🧠 Kiểm tra nhanh | Quiz nghe chọn nghĩa, tối đa 4 từ: từ mới học và từ đến hạn ôn lại |
+| 📚 Học | Hỏi bạn có hứng học không. Bấm "Học luôn" thì nhận 1 cụm nói được ngay, voice đọc chậm rồi tốc độ thật, 2 cụm thay từ, và chỗ nào đổi âm khi nói liền |
+| 🧠 Kiểm tra nhanh | Quiz nghe chọn nghĩa, tối đa 4 câu: cụm mới học và cụm đến hạn ôn lại |
 | 📝 Kiểm tra tổng | Khi đã học thêm từ 10 từ: 10 câu ngẫu nhiên trong toàn bộ từ đã học |
-| 🎧 Ôn cuối tuần | Chủ nhật: một đoạn voice đọc lại các từ trong tuần và vài từ hay sai, chỉ nghe, không có câu hỏi |
+| 🎧 Ôn cuối tuần | Chủ nhật: một đoạn voice đọc lại các cụm trong tuần và vài cụm hay sai, chỉ nghe, không có câu hỏi |
+
+### Vì sao học cả cụm
+Trong tiếng Hàn, âm đổi khi đứng cạnh nhau: 밥 đọc riêng là *bap*, nhưng 밥 먹는 중이에요 nghe là *bam meongneun jungieyo*. Học từng từ rời thì vào câu không nhận ra. Vì vậy quiz khó dần:
+
+1. Nghe lại cụm đã học, hơi chậm.
+2. Tốc độ thật, phân biệt cụm gốc với cụm đã thay một từ.
+3. Nghe một câu mới, chưa từng gặp, có từ khóa bên trong.
 
 Bot nhớ bạn trả lời đúng hay sai để **lặp lại ngắt quãng**: từ sai quay lại vào ngày mai, từ đã thuộc giãn dần tới 60 ngày.
 
-Lệnh trong chat: `/hoc` để học thêm 1 từ ngay (tối đa 5 từ/ngày), `/tiendo` để xem tiến độ.
+Lệnh trong chat: `/hoc` để học thêm 1 cụm ngay (tối đa 5 cụm/ngày), `/tiendo` để xem tiến độ.
 
 Bot phục vụ **một** cuộc trò chuyện (chat id của bạn). Muốn dùng, bạn triển khai một bản riêng theo hướng dẫn dưới.
 
@@ -26,7 +33,7 @@ flowchart LR
     C[cron-job.org] -- GET mỗi sáng --> V[Vercel<br/>api/send.py]
     T[Telegram] -- POST: nút bấm, lệnh, đáp án quiz --> V
     V -- tin nhắn, voice, quiz --> T
-    V --> G[Gemini<br/>sinh từ]
+    V --> G[Gemini<br/>soạn cụm]
     V --> S[edge-tts<br/>giọng đọc]
     V <--> R[(Upstash Redis<br/>tiến độ)]
 ```
@@ -99,7 +106,8 @@ Muốn làm tiếp dự án (người hay AI): bắt đầu từ [`AGENTS.md`](A
 | Muốn học lại từ đầu | `FLUSHALL` (**xóa toàn bộ** dữ liệu trong database) |
 
 ## Lưu ý
-- Từ vựng và câu ví dụ do AI sinh ra nên có thể sai. Hãy tra lại khi cần độ chính xác.
+- Cụm và câu do AI sinh ra nên có thể sai. Hãy tra lại khi cần độ chính xác.
+- Phần đổi âm tính theo luật chung; một số từ có cách đọc riêng mà bot chưa biết. Nghe voice là chuẩn hơn.
 - `edge-tts` và Google Translate TTS (dự phòng) đều là dịch vụ không chính thức, có thể ngừng hoạt động bất cứ lúc nào.
 
 Bảo mật: [`SECURITY.md`](SECURITY.md). Giấy phép: [MIT](LICENSE).

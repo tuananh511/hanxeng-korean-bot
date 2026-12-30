@@ -112,7 +112,7 @@ def _run_once(
 
     if result is None:
         release(store, lock_key)
-        tg.edit_text(message_id, "Chưa có từ nào để ôn, mai mình học từ mới nhé!")
+        tg.edit_text(message_id, "Chưa có từ nào để ôn, mai mình học cụm mới nhé!")
         return "empty"
     finish(store, lock_key)
     tg.edit_text(message_id, f"✅ Đã gửi {name} hôm nay.")

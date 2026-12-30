@@ -45,18 +45,14 @@ def exam_invite_rows(day: str):
 
 def recap_invite_rows(day: str):
     return [
-        [("🎧 Nghe ôn", f"recap:{day}"), ("📚 Học từ mới", f"learn:{day}")],
+        [("🎧 Nghe ôn", f"recap:{day}"), ("📚 Học cụm mới", f"learn:{day}")],
         [("😴 Để hôm khác", f"skip:{day}")],
     ]
 
 
-def _send_invite(store: Store, tg: Telegram, today: str) -> str:
-    n = (store.cmd("SCARD", "ko_seen") or 0) + 1
-    tg.text(
-        f"☀️ Chào buổi sáng! Hôm nay bạn có hứng học từ mới #{n} không?",
-        rows=invite_rows(today),
-    )
-    return f"ok: đã gửi lời mời học từ #{n}"
+def _send_invite(tg: Telegram, today: str) -> str:
+    tg.text("☀️ Chào buổi sáng! Hôm nay học một cụm nói được ngay nhé?", rows=invite_rows(today))
+    return "ok: đã gửi lời mời học"
 
 
 def _send_exam_invite(store: Store, tg: Telegram, today: str) -> str | None:
@@ -65,7 +61,7 @@ def _send_exam_invite(store: Store, tg: Telegram, today: str) -> str | None:
         return None  # chưa học từ nào thì không có gì để kiểm tra tổng
     tg.text(
         f"☀️ Chào buổi sáng! Hôm nay là ngày TỔNG KIỂM TRA 📝\n"
-        f"Mình sẽ hỏi ngẫu nhiên trong {total} từ bạn đã học, nghe và chọn nghĩa đúng. "
+        f"Mình sẽ hỏi ngẫu nhiên trong {total} từ bạn đã học, mỗi từ nằm trong một cụm hoặc một câu. Nghe và chọn nghĩa đúng. "
         "Bạn sẵn sàng chưa?",
         rows=exam_invite_rows(today),
     )
@@ -77,7 +73,7 @@ def _send_recap_invite(store: Store, tg: Telegram, today: date) -> str | None:
     if not count:
         return None
     tg.text(
-        f"☀️ Cuối tuần rồi! Nghe lại {count} từ của tuần này nhé? Chỉ nghe thôi, không có câu hỏi 😌",
+        f"☀️ Cuối tuần rồi! Nghe lại {count} cụm của tuần này nhé? Chỉ nghe thôi, không có câu hỏi 😌",
         rows=recap_invite_rows(today.isoformat()),
     )
     return f"ok: đã gửi lời mời ôn tuần ({count} từ)"
@@ -122,5 +118,5 @@ def _run_mode(cfg: Settings, store: Store, tg: Telegram, today: date) -> str:
     elif mode == RECAP:
         result = _send_recap_invite(store, tg, today)
     if result is None:  # chế độ học, hoặc không có gì để kiểm tra
-        result = _send_invite(store, tg, today.isoformat())
+        result = _send_invite(tg, today.isoformat())
     return result

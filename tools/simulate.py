@@ -87,8 +87,11 @@ def main(days: int) -> None:
 
     def fake_gemini(self, model, prompt, schema):
         n = next(counter)
-        return {"ko": f"단어{n}", "rom": f"r{n}", "vi": f"nghĩa {n}", "ex_ko": "e", "ex_vi": "v", "tip": "t",
-                "wrong_vi": ["a", "b", "c"]}
+        ko = "단" + chr(0xAC00 + n % 11172)  # từ giả, mỗi lần một từ khác
+        return {"ko": ko, "vi": f"nghĩa {n}", "form": ko, "phrase": f"{ko} 좀 주세요", "phrase_vi": f"cụm {n}", "tip": "t",
+                "swaps": [{"ko": "이거 좀 주세요", "vi": "cái này"}, {"ko": "빵 좀 주세요", "vi": "bánh mì"}],
+                "new_ko": f"{ko} 있어요?", "new_vi": f"câu {n}",
+                "wrong_phrase_vi": ["a", "b", "c"], "wrong_new_vi": ["d", "e", "f"]}
 
     original_init = telegram.Telegram.__init__
 
@@ -122,6 +125,10 @@ def main(days: int) -> None:
          patch.object(telegram.Telegram, "__init__", fake_init), \
          patch("bot.lesson.tts_many", fake_tts), patch("bot.review.tts_many", fake_tts), \
          patch("bot.recap.tts_many", fake_tts):
+        for ko in "물밥집":  # vài từ rời như dữ liệu trước bản 0.7, để thử việc nâng thành cụm
+            db.sadd("ko_seen", ko)
+            db.rpush("ko_untested", ko)
+            db.hset("words", ko, json.dumps({"ko": ko, "rom": "r", "vi": f"nghĩa {ko}", "wrong_vi": ["a", "b", "c"]}))
         for _ in range(days):
             result = expect(cron(), "ok")
             expect(cron(), "skip")  # job dự phòng không gửi lại
@@ -138,6 +145,9 @@ def main(days: int) -> None:
             polls.clear()
             today[0] += timedelta(days=1)
         expect(push({"message": {"text": "/hoc", "chat": {"id": CHAT}}}), "ok")
+        left = [w for w in map(json.loads, db.hvals("words")) if "phrase" not in w]
+        if left:
+            raise SystemExit(f"còn {len(left)} từ cũ chưa thành cụm")
         expect(push({"message": {"text": "/tiendo", "chat": {"id": CHAT}}}), "ok")
 
     print(f"{days} ngày: {dict(modes)}\n\n{sent[-1][1]['text']}")

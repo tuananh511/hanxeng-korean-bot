@@ -2,6 +2,19 @@
 
 Phiên bản theo [SemVer](https://semver.org/lang/vi/).
 
+## 0.7.0 - 2026-12-30
+
+Học theo **cụm** thay cho từ rời: từ học riêng thường không nghe ra khi nằm trong câu. Không phải đổi biến môi trường. Dữ liệu Redis cũ dùng tiếp được; quay lại bản 0.6.0 cũng được.
+
+- Mỗi bài là một cụm nói được ngay, kèm 2 cụm thay từ. Voice đọc chậm một lần rồi tốc độ thật hai lần.
+- Bài học chỉ ra chỗ nào đổi âm khi nói liền (밥 먹는: bap·meok → bam·meong) và một luật biến âm. Tính bằng luật trong `bot/sound.py`, không do AI đoán.
+- Quiz khó dần theo bậc: cụm đã học, rồi phân biệt cụm thay từ ở tốc độ thật, rồi câu mới chưa từng nghe.
+- Từ đã học trước đây được nâng dần thành cụm, xen kẽ với từ mới, giữ nguyên bậc.
+- Ôn tuần và "hay nghe nhầm" trong `/tiendo` dùng cả cụm.
+- Loại bài có lẫn chữ Latin hay chữ số, vì cách đọc tính ra sẽ sai.
+- Khóa Redis mới: `lesson_count`. Mục trong `words` có thêm trường, xem `docs/ARCHITECTURE.md`.
+- Chạy lại `scripts/set_webhook.py` là **tùy chọn**, chỉ để đổi chữ mô tả lệnh `/hoc`.
+
 ## 0.6.0 - 2026-12-28
 
 **Khi nâng cấp phải chạy lại `scripts/set_webhook.py`** để bot nhận được lệnh chat và câu trả lời quiz. Dữ liệu Redis cũ dùng tiếp được.

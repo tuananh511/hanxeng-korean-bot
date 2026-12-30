@@ -1,13 +1,14 @@
-"""Ôn cuối tuần bằng voice: nghe lại các từ học trong tuần và vài từ hay sai, không có câu hỏi."""
+"""Ôn cuối tuần bằng voice: nghe lại các cụm học trong tuần và vài từ hay sai, không có câu hỏi."""
 import html
 from datetime import date
 
 from .config import Settings
-from .review import load_words
+from .review import label, load_words
+from .sound import romanize, spoken
 from .srs import hardest
 from .store import Store
 from .telegram import Telegram
-from .tts import tts_many
+from .tts import EASY, NATURAL, tts_many
 
 RECAP_WEEKDAY = 6           # Chủ nhật (thứ Hai = 0)
 RECAP_DAYS = 7
@@ -28,21 +29,25 @@ def send_recap(cfg: Settings, store: Store, tg: Telegram, today: date) -> str | 
     if not words:
         return None
 
+    items = [label(w) for w in words]
+    n = len(items)
     audios = tts_many(
-        [(w["ko"], cfg.tts_voice) for w in words] + [(w["vi"], VI_VOICE) for w in words]
+        [(ko, cfg.tts_voice, NATURAL) for ko, _ in items]
+        + [(vi, VI_VOICE, NATURAL) for _, vi in items]
+        + [(ko, cfg.tts_voice, EASY) for ko, _ in items]
     )
     clips = [
-        ko + vi + ko  # Hàn, Việt, rồi Hàn lần nữa; mp3 nối thẳng được nên không cần ffmpeg
-        for ko, vi in zip(audios[:len(words)], audios[len(words):])
+        ko + vi + (easy or ko) + ko  # Hàn, Việt, Hàn hơi chậm, Hàn; mp3 nối thẳng được nên không cần ffmpeg
+        for ko, vi, easy in zip(audios[:n], audios[n:2 * n], audios[2 * n:])
         if ko and vi
     ]
     if not clips:
         raise RuntimeError("không tạo được audio ôn tuần")
 
-    tg.voice(b"".join(clips), f"🎧 Ôn tuần: {len(clips)} từ. Nghe tiếng Hàn, đoán nghĩa trước khi nghe tiếng Việt nhé!")
+    tg.voice(b"".join(clips), f"🎧 Ôn tuần: {len(clips)} cụm. Nghe tiếng Hàn, đoán nghĩa trước khi nghe tiếng Việt nhé!")
     e = html.escape
     lines = "\n".join(
-        f"• <b>{e(w['ko'])}</b> [{e(w['rom'])}]: <tg-spoiler>{e(w['vi'])}</tg-spoiler>" for w in words
+        f"• <b>{e(ko)}</b> [{e(romanize(spoken(ko)))}]: <tg-spoiler>{e(vi)}</tg-spoiler>" for ko, vi in items
     )
-    tg.text(f"📋 Các từ vừa nghe (chạm để xem nghĩa):\n\n{lines}", html=True)
-    return f"ok: ôn tuần {len(clips)} từ"
+    tg.text(f"📋 Các cụm vừa nghe (chạm để xem nghĩa):\n\n{lines}", html=True)
+    return f"ok: ôn tuần {len(clips)} cụm"

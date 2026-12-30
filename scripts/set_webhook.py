@@ -31,7 +31,7 @@ if __name__ == "__main__":
             drop_pending_updates=True,
         ))
         print("setMyCommands:", call("setMyCommands", commands=[
-            {"command": "hoc", "description": "Học thêm 1 từ mới"},
+            {"command": "hoc", "description": "Học thêm 1 cụm"},
             {"command": "tiendo", "description": "Xem tiến độ"},
         ]))
     print("getWebhookInfo:", call("getWebhookInfo"))

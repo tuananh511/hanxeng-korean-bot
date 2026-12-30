@@ -20,6 +20,7 @@ from bot import daily, lesson, store as store_mod  # noqa: E402
 from bot.store import Store  # noqa: E402
 from bot.telegram import Telegram, TelegramError  # noqa: E402
 from fakes import FakeStore  # noqa: E402
+from test_core import _word  # noqa: E402
 
 ENV = {
     "TELEGRAM_BOT_TOKEN": "111:fake-bot-token", "TELEGRAM_CHAT_ID": "123",
@@ -164,17 +165,13 @@ class StoreTest(unittest.TestCase):
 
 
 class LessonCleaningTest(unittest.TestCase):
-    def _word(self, **over):
-        return {"ko": "물", "rom": "mul", "vi": "nước", "ex_ko": "a", "ex_vi": "b", "tip": "t",
-                "wrong_vi": ["lửa", "gió", "đất"], **over}
-
     def test_normalizes_whitespace_and_decomposed_hangul(self):
-        w = self._word(ko=" \u1106\u116e\u11af ", tip="dòng 1\n\ndòng 2")
+        w = _word() | {"ko": " \u1106\u116e\u11af ", "tip": "dòng 1\n\ndòng 2"}
         self.assertTrue(lesson.is_valid(w))
         self.assertEqual((w["ko"], w["tip"]), ("물", "dòng 1 dòng 2"))
 
     def test_rejects_ambiguous_options_and_non_object(self):
-        self.assertFalse(lesson.is_valid(self._word(wrong_vi=["Nước ", "lửa", "Lửa"])))
+        self.assertFalse(lesson.is_valid(_word() | {"wrong_new_vi": ["Có nước không? ", "lửa", "Lửa"]}))
         self.assertFalse(lesson.is_valid(json.loads("[]")))
 
 

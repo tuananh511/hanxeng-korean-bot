@@ -13,16 +13,23 @@
 **2. Khi bạn tương tác** — Telegram → POST `/` (header secret) → `bot.webhook.handle_update()`:
 - `skip:<ngày>` → sửa tin nhắn, không làm gì thêm
 - `learn:<ngày>` → khóa `lesson:<ngày>` (NX) → `bot.lesson.start_lesson()`:
-  Gemini sinh từ → TTS → gửi tin nhắn + voice từ + voice câu ví dụ → ghi Redis, đẩy từ vào hàng chờ kiểm tra
+  Gemini soạn cụm → `bot.sound` tính chỗ đổi âm → TTS → gửi tin nhắn + voice cụm (chậm, thật, thật) + voice 2 cụm thay từ → ghi Redis, đẩy từ vào hàng chờ kiểm tra
 - `exam:<ngày>` → khóa `exam:<ngày>` (NX) → `bot.exam.send_exam()`:
   chọn ngẫu nhiên tối đa 10 từ trong toàn bộ `ko_seen` → mỗi từ 1 voice + 1 poll → ghi `exam_base`, bỏ các từ đã hỏi khỏi `ko_untested`
-- `recap:<ngày>` → khóa `recap:<ngày>` (NX) → `bot.recap.send_recap()`: 1 voice ghép Hàn, Việt, Hàn cho từng từ, kèm danh sách từ (nghĩa bị che)
+- `recap:<ngày>` → khóa `recap:<ngày>` (NX) → `bot.recap.send_recap()`: 1 voice ghép Hàn, Việt, Hàn chậm, Hàn cho từng cụm, kèm danh sách cụm (nghĩa bị che)
 - `poll_answer` → `bot.srs.record_answer()`: tra `poll:<id>` xem poll hỏi từ nào, cập nhật bậc và ngày hỏi lại
 - `message` → `bot.commands.handle_command()`: `/hoc`, `/tiendo`, `/help`; chữ thường thì bỏ qua
 - Nút của ngày cũ, hoặc bấm từ chat khác: bỏ qua
 
 **Khóa chống chạy trùng** (`acquire` / `finish` / `release` trong bot/store.py): lúc đang chạy khóa chỉ sống 330 giây,
 xong mới kéo dài thành 2 ngày. Hàm bị ngắt giữa chừng thì khóa tự hết hạn, không kẹt cả ngày.
+
+## Học theo cụm (từ 0.7)
+Đơn vị theo dõi vẫn là **từ khóa** (`ko`), nhưng thứ được nghe và hỏi là cụm hoặc câu chứa nó.
+- `lesson_count` chẵn: nâng một từ cũ chưa có `phrase` (bậc thấp trước) thành cụm, giữ bậc và nghĩa. Lẻ, hoặc hết từ cũ: dạy từ mới.
+- Mỗi bài gợi ý Gemini một luật biến âm, xoay vòng theo `TEACH_ORDER`. Cụm không có luật đó thì bài giải thích luật có thật trong cụm.
+- Câu hỏi theo bậc (`make_question`): bậc 0 cụm đã học, chậm 15%; bậc 1 cụm gốc hoặc cụm thay từ, tốc độ thật; bậc 2 trở lên câu mới `new_ko`, tốc độ thật. Từ chưa có `phrase` thì vẫn hỏi từ rời.
+- `bot/sound.py`: `spoken` (cách nghe, bằng Hangul), `romanize` (phiên âm), `shifts` (chỗ đổi âm). Luật đều thì tính; từ đọc khác lệ nằm ở `LEXICAL`. Sau trợ từ 은/는/을/를 coi như có ngắt nhẹ, không nối.
 
 ## Lặp lại ngắt quãng (bot/srs.py)
 - Mỗi từ có một bậc 0..5, hỏi lại sau 1, 3, 7, 14, 30, 60 ngày. Đúng: lên 1 bậc. Sai: về bậc 0. Từ bậc 4 trở lên tính là đã thuộc.
@@ -48,21 +55,22 @@ xong mới kéo dài thành 2 ngày. Hàm bị ngắt giữa chừng thì khóa 
 | api/send.py | HTTP handler mỏng: GET cho cron, POST cho webhook; xác thực; che secret trong lỗi |
 | bot/config.py | Đọc biến môi trường thành Settings |
 | bot/daily.py | Chọn chế độ mỗi sáng (học / kiểm tra nhanh / kiểm tra tổng / ôn cuối tuần), gửi lời mời, điều phối kiểm tra nhanh |
-| bot/lesson.py | Học từ mới: chủ đề, prompt, schema, validate, start_lesson() |
-| bot/review.py | Kiểm tra nhanh bằng audio các từ chờ kiểm tra; `ask_words()` dùng chung với kiểm tra tổng |
+| bot/lesson.py | Bài học theo cụm: chủ đề, prompt, schema, validate, nâng từ cũ, start_lesson() |
+| bot/sound.py | Biến âm: cách nghe thực tế, phiên âm, chỗ đổi âm và luật |
+| bot/review.py | Kiểm tra nhanh bằng audio các cụm chờ kiểm tra; `make_question()` chọn độ khó, `ask_words()` dùng chung với kiểm tra tổng |
 | bot/exam.py | Kiểm tra tổng: đếm từ học thêm, chọn ngẫu nhiên trong toàn bộ từ đã học, gửi bài |
 | bot/recap.py | Ôn cuối tuần bằng voice |
 | bot/srs.py | Lặp lại ngắt quãng: ghi câu trả lời, tính ngày hỏi lại, tìm từ yếu |
 | bot/commands.py | Lệnh /hoc, /tiendo, /help |
 | bot/webhook.py | Kiểm tra đúng chat, phân loại cập nhật, xử lý nút bấm, khóa chống bấm đúp |
 | bot/gemini.py | Gọi Gemini, danh sách model, tự phát hiện model, thử lại |
-| bot/tts.py | edge-tts (chính), Google Translate TTS (dự phòng), đọc song song |
+| bot/tts.py | edge-tts (chính), Google Translate TTS (dự phòng), ba tốc độ SLOW, EASY, NATURAL; đọc song song |
 | bot/telegram.py | sendMessage (kèm nút) / editMessageText / answerCallbackQuery / sendVoice / sendPoll; chờ và thử lại khi bị 429; lỗi không chứa token |
 | bot/store.py | Upstash Redis qua REST: `cmd` (1 lệnh), `tx` (nhiều lệnh trong 1 transaction), khóa chống chạy trùng |
 | bot/util.py | Ngày theo giờ Việt Nam |
 | scripts/ | get_chat_id.py, set_webhook.py, check_models.py, local_run.py |
 | tools/simulate.py | Mô phỏng nhiều tuần với Redis thật và Telegram giả |
-| tests/ | test_core.py: luồng bot với FakeStore (Redis giả); test_learning.py: ngắt quãng, lệnh, ôn tuần; test_infra.py: HTTP endpoint, Telegram, Upstash, che secret |
+| tests/ | test_core.py: luồng bot với FakeStore (Redis giả); test_learning.py: ngắt quãng, lệnh, ôn tuần; test_phrases.py: biến âm, bài theo cụm, độ khó quiz; test_infra.py: HTTP endpoint, Telegram, Upstash, che secret |
 
 ## Khóa Redis
 | Khóa | Kiểu | Ý nghĩa |
@@ -84,12 +92,15 @@ xong mới kéo dài thành 2 ngày. Hàm bị ngắt giữa chừng thì khóa 
 | ko_seen | set | Mọi từ đã dạy (chống trùng, đếm số bài) |
 | ko_recent | list (300 từ gần nhất) | Đưa vào prompt để Gemini tránh |
 | ko_untested | list | Từ đã học nhưng chưa kiểm tra, theo thứ tự học |
-| words | hash ko → JSON {ko, rom, vi, wrong_vi} | Dữ liệu để tạo quiz lúc kiểm tra |
+| words | hash ko → JSON {ko, rom, vi, wrong_vi}; từ 0.7 thêm form, phrase, phrase_vi, swaps, new_ko, new_vi, wrong_phrase_vi, wrong_new_vi, tip | Dữ liệu để tạo quiz. Không có `phrase` là từ cũ chưa nâng. `wrong_vi` giữ lại cho trường hợp rollback |
+| lesson_count | string (số) | Số bài đã học từ 0.7, để xen kẽ từ cũ và từ mới |
 
 ## Quyết định thiết kế
 - Không dùng GitHub Actions; cron-job.org lên lịch, Vercel làm endpoint.
 - Vercel Python runtime mới bắt buộc `[tool.vercel] entrypoint = "api.send:handler"` trong pyproject.toml.
 - Bài học sinh live bằng Gemini; số bài và chủ đề tính theo số từ đã học, không theo lịch (bỏ ngày nào cũng không lệch). Cứ 7 từ đổi chủ đề.
+- Học theo cụm: từ rời đổi âm khi vào câu nên học riêng thì không nghe ra.
+- Biến âm tính bằng luật, không hỏi Gemini, vì sai là dạy sai. Không dùng thư viện g2p vì cần MeCab, khó chạy trên Vercel.
 - Học bằng nghe: quiz hỏi bằng audio, không hiện chữ Hàn; audio lỗi thì quiz quay về dạng có chữ.
 - Nút hỏi hứng cần webhook; webhook luôn trả 200 để Telegram không gửi lại cú bấm, lỗi xử lý bằng khóa NX + nhả khóa khi lỗi.
 - Model Gemini: GEMINI_MODELS (ưu tiên) → tự phát hiện flash mới nhất qua ListModels → báo Telegram khi phải đổi.

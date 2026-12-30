@@ -1,27 +1,29 @@
 # Tiến độ
 
-Cập nhật: 2026-12-28. Phiên bản: 0.6.0.
+Cập nhật: 2026-12-30. Phiên bản: 0.7.0.
 
 ## Tình trạng một câu
 
-Mã đã đủ tính năng và qua test tự động. **Bước tiếp theo bắt buộc là deploy bản 0.6.0, chạy lại `scripts/set_webhook.py` và thử từng chế độ với Telegram thật.**
+Mã đã đủ tính năng và qua test tự động. Từ 0.7.0 bot dạy theo cụm thay cho từ rời. **Bước tiếp theo bắt buộc là thử `/hoc` với Gemini và giọng đọc thật**, vì phần này mới chỉ chạy với bản giả.
 
 ## Đã kiểm chứng
 
 | Điều | Bằng cách nào |
 |---|---|
-| Chọn chế độ, bài học, quiz, bài tổng, ngắt quãng, lệnh chat, ôn tuần, khóa chống chạy trùng | 59 test trong `tests/`, với Redis và Telegram giả |
+| Chọn chế độ, bài học, quiz, bài tổng, ngắt quãng, lệnh chat, ôn tuần, khóa chống chạy trùng | 72 test trong `tests/`, với Redis và Telegram giả |
 | Xác thực cron và webhook, che secret trong lỗi và log | Test gọi HTTP thật vào `api/send.py` trên localhost |
 | Lệnh Redis đúng cú pháp, luồng chạy trọn 12 tuần, nút bấm trùng bị chặn | `tools/simulate.py`: Redis **thật**, Telegram **giả**, bỏ qua Gemini và TTS |
-| Nhịp học | Cùng mô phỏng, trả lời đúng khoảng 80%: 84 ngày có 41 ngày kiểm tra nhanh, 29 ngày học, 12 ngày ôn tuần, 2 bài tổng; học được 30 từ |
+| Nhịp học | Cùng mô phỏng, trả lời đúng khoảng 80%: 84 ngày có 41 ngày kiểm tra nhanh, 29 ngày học, 12 ngày ôn tuần, 2 bài tổng; 3 từ cũ đều được nâng thành cụm |
+| Luật biến âm | Hơn 50 mẫu trong `tests/test_phrases.py`; so 50 câu hằng ngày với thư viện g2pkk (chạy không có MeCab): 41 câu giống, 9 câu khác đã xem từng câu và giữ cách của bot |
 | `uv.lock` chỉ có gói từ PyPI và khớp `pyproject.toml` | `uv sync --locked` |
 | Dạng dữ liệu của `poll_answer`, `correct_option_ids`, `/multi-exec` | Đọc tài liệu Telegram và Upstash ngày 2026-12-28 |
 
 ## Chưa kiểm chứng
 
-- [ ] Bản 0.6.0 build và chạy được trên Vercel (lần đầu có `uv.lock` trong repo).
+- [ ] Bản 0.7.0 build và chạy được trên Vercel (lần đầu có `uv.lock` trong repo).
 - [ ] Webhook thật nhận đủ `callback_query`, `message`, `poll_answer`.
-- [ ] Bấm "Học luôn": Gemini thật sinh từ, có đủ 2 voice.
+- [ ] Bấm "Học luôn": Gemini thật soạn cụm qua được `is_valid`, tự nhiên, đáp án nhiễu hợp lý; có đủ 2 voice; mất bao lâu (hạn mỗi lần gọi 30 giây).
+- [ ] Voice chậm 35% nghe có tự nhiên không, có còn nối âm không.
 - [ ] Quiz thật: `sendPoll` nhận cả `correct_option_ids` lẫn tên cũ, đáp án đúng hiện đúng.
 - [ ] Trả lời quiz xong, `/tiendo` tăng số câu đúng/sai.
 - [ ] Bài kiểm tra tổng: 10 voice + 10 poll trong một lần webhook mất bao lâu, có bị 429 không.
@@ -38,22 +40,27 @@ Cách thử nhanh: đặt `FORCE_MODE` lần lượt là `learn`, `review`, `exa
 - Ôn tuần chỉ tính từ học từ bản 0.6.0 trở đi, vì trước đó không lưu ngày học.
 - Không trả lời quiz thì từ quay lại sau 2 ngày; bỏ qua nhiều quiz sẽ làm ngày kiểm tra nhiều lên.
 - Gửi lỗi giữa bài mà thử lại thì phần đã gửi sẽ gửi lại.
-- Từ và câu ví dụ do AI sinh, chưa có bước đối chiếu từ điển.
+- Cụm và câu do AI sinh, chưa có bước đối chiếu từ điển.
+- `bot/sound.py` không biết từ loại: âm căng sau gốc động từ ㄴ/ㅁ (신다 → 신따), chen ㄴ, và từ Hán Hàn đọc căng chỉ đúng nếu có trong `LEXICAL`.
+- Câu mới của mỗi từ chỉ có một câu, nên từ bậc 3 trở đi là nghe lại câu đó.
 - edge-tts và Google Translate TTS là dịch vụ không chính thức.
 
 ## Việc tiếp theo, theo thứ tự
 
 1. **Deploy và thử thật**, sửa những gì vỡ, đánh dấu danh sách trên.
 2. Xem nhịp học thực tế sau 2 tuần, chỉnh hằng số nếu ngày kiểm tra quá nhiều.
-3. Bài kiểm tra tổng ưu tiên từ hay sai (hiện vẫn ngẫu nhiên hoàn toàn).
-4. Tự chạy test khi push bằng GitHub Actions (chờ chủ repo quyết).
-5. Tùy chọn bỏ chữ Hangul khỏi tin nhắn.
+3. **Luyện nói**: từ bậc 4, hiện nghĩa tiếng Việt, người học gửi voice, Gemini chép lại mà không được biết đáp án, bot so khớp. Cần thử trước: Gemini có nhận voice OGG Opus của Telegram không, và có tự "sửa" câu nói sai không.
+4. Bài kiểm tra tổng ưu tiên từ hay sai (hiện vẫn ngẫu nhiên hoàn toàn).
+5. Tự chạy test khi push bằng GitHub Actions (chờ chủ repo quyết).
+6. Tùy chọn bỏ chữ Hangul khỏi tin nhắn.
 
 ## Quyết định đã chốt
 
 | Quyết định | Vì sao |
 |---|---|
 | cron-job.org lên lịch, không dùng GitHub Actions để chạy bot | Chủ repo chọn; Vercel chỉ cần một endpoint |
+| Dạy cả cụm, quiz khó dần tới câu mới | Chủ repo nhận ra từ học rời không nghe ra khi vào câu |
+| Nâng cấp thẳng trên `main`, không tách nhánh | Chủ repo chọn |
 | Học bằng nghe, quiz không hiện chữ Hàn | Mục tiêu là nghe hiểu; audio lỗi mới quay về dạng có chữ |
 | Gemini sinh từ trực tiếp, không có danh sách soạn sẵn | Không phải bảo trì dữ liệu; đổi trình độ bằng một biến môi trường |
 | Tự tìm model Flash mới nhất khi model cấu hình hỏng | Model Gemini hay bị gỡ; bot báo lên Telegram khi phải đổi |
