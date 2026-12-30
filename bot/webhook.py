@@ -1,7 +1,7 @@
 """Xử lý những gì Telegram gửi tới webhook: nút bấm, lệnh trong chat, và câu trả lời quiz."""
 from typing import Callable
 
-from . import srs, util
+from . import models, srs, util
 from .commands import handle_command
 from .config import Settings
 from .daily import exam_invite_rows, invite_rows, recap_invite_rows
@@ -50,6 +50,9 @@ def _handle_button(cfg: Settings, store: Store, tg: Telegram, gemini: GeminiClie
     action, _, day = (cq.get("data") or "").partition(":")
     message_id = cq["message"].get("message_id")
     today = util.today_vn().isoformat()
+
+    if action == "model":  # nút chọn model không gắn với ngày; phần sau dấu : là tên model
+        return models.choose(cfg, store, tg, cq["id"], message_id, day)
 
     if day != today:
         tg.answer_callback(cq["id"], "Nút này đã hết hạn")

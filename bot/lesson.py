@@ -10,6 +10,7 @@ import unicodedata
 from . import util
 from .config import Settings
 from .gemini import GeminiClient
+from .models import preferred
 from .sound import RULES, TEACH_ORDER, is_hangul, romanize, shifts, spoken
 from .store import Store
 from .telegram import Telegram
@@ -155,7 +156,8 @@ def _message(w: dict, title: str, focus: str) -> str:
 
 
 def start_lesson(cfg: Settings, store: Store, tg: Telegram, gemini: GeminiClient | None = None) -> str:
-    gemini = gemini or GeminiClient(cfg.gemini_key, cfg.gemini_models)
+    models = preferred(cfg, store)
+    gemini = gemini or GeminiClient(cfg.gemini_key, models)
 
     learned = store.cmd("SCARD", "ko_seen") or 0
     topic = TOPICS[(learned // WORDS_PER_TOPIC) % len(TOPICS)]
@@ -173,14 +175,14 @@ def start_lesson(cfg: Settings, store: Store, tg: Telegram, gemini: GeminiClient
     word, model = gemini.generate_json(
         build_prompt(cfg.level, topic, recent, focus, old), SCHEMA, validate=acceptable)
 
-    if cfg.gemini_models and model != cfg.gemini_models[0]:
-        first = cfg.gemini_models[0]
+    if models and model != models[0]:
+        first = models[0]
         if first in gemini.out_of_quota:
             tg.text(f"ℹ️ Model '{first}' đang hết lượt gọi nên bài này do '{model}' soạn. Bạn không cần làm gì.")
         else:
             tg.text(
                 f"⚠️ Model Gemini '{first}' đang lỗi hoặc đã bị gỡ, "
-                f"hôm nay bot dùng '{model}'. Hãy kiểm tra và cập nhật GEMINI_MODELS trên Vercel."
+                f"hôm nay bot dùng '{model}'. Gõ /model để chọn model khác."
             )
 
     voice = cfg.tts_voice

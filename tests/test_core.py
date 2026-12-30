@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bot import daily, exam, lesson, review, webhook  # noqa: E402
 from bot.config import Settings  # noqa: E402
 from bot.gemini import GeminiClient, OutOfQuota, discover_latest_flash  # noqa: E402
+from bot.models import preferred  # noqa: E402
 from fakes import FakeStore  # noqa: E402
 
 TODAY = date(2026, 12, 5)
@@ -122,6 +123,67 @@ class QuotaTest(unittest.TestCase):
         with self.assertRaises(RuntimeError) as caught:
             self.client({"main": 429, "backup": 500}, ("main", "backup")).generate_json("p", {}, lambda w: True)
         self.assertNotIsInstance(caught.exception, OutOfQuota)
+
+
+class ModelMenuTest(unittest.TestCase):
+    LISTING = {"models": [
+        *(_model(f"gemini-{v}-flash") for v in ("2.5", "3.5", "3.6", "3.8")), _model("gemini-3.5-flash-lite"),
+        _model("gemini-3.5-pro"), _model("gemini-3.9-flash-preview"), _model("gemini-3.8-flash-tts"), _model("gemma-4"),
+    ]}
+
+    def setUp(self):
+        self.store, self.tg, self.status = FakeStore(), MagicMock(), 200
+        for p in (patch("bot.gemini.requests.get", side_effect=lambda *a, **k: _resp(200, self.LISTING)),
+                  patch("bot.gemini.requests.post", side_effect=lambda *a, **k: _resp(self.status))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def menu(self, update_id=1, **cfg):
+        update = {"update_id": update_id, "message": {"text": "/model", "chat": {"id": int(CHAT)}}}
+        webhook.handle_update(make_cfg(**cfg), update, self.store, self.tg)
+        call = self.tg.text.call_args
+        return call.args[0], [row[0] for row in call.kwargs["rows"]]
+
+    def tap(self, name):
+        return webhook.handle_update(make_cfg(), _tap(f"model:{name}"), self.store, self.tg)
+
+    def test_menu_lists_newest_stable_models_and_current_choice(self):
+        text, buttons = self.menu()
+        self.assertIn("m1 (theo GEMINI_MODELS)", text)
+        self.assertEqual([data for _, data in buttons], [
+            "model:gemini-3.8-flash", "model:gemini-3.6-flash", "model:gemini-3.5-flash",
+            "model:gemini-3.5-flash-lite", "model:gemini-3.5-pro", "model:auto"])
+        self.assertTrue(all(len(data.encode()) <= 64 for _, data in buttons))  # giới hạn callback_data của Telegram
+        self.assertIn("tự động", self.menu(2, gemini_models=())[0])
+
+    def test_choice_is_used_first_and_auto_restores_config(self):
+        self.assertTrue(self.tap("gemini-3.5-flash-lite").startswith("ok"))
+        self.assertEqual(preferred(make_cfg(), self.store), ("gemini-3.5-flash-lite", "m1"))
+        self.assertIn(("✅ gemini-3.5-flash-lite", "model:gemini-3.5-flash-lite"), self.menu()[1])
+        self.tap("auto")
+        self.assertEqual(preferred(make_cfg(), self.store), ("m1",))
+
+    def test_unusable_model_is_not_saved(self):
+        self.tap("gemini-3.8-flash")
+        self.status = 429
+        self.assertTrue(self.tap("gemini-3.5-pro").startswith("failed"))
+        self.assertIn("hết lượt", self.tg.edit_text.call_args.args[1])
+        self.assertEqual(self.store.cmd("GET", "gemini_model"), "gemini-3.8-flash")
+        self.assertTrue(self.tap("../x").startswith("ignored"))
+
+    def test_lesson_asks_chosen_model_first(self):
+        self.tap("gemini-3.5-flash-lite")
+        with patch.object(GeminiClient, "_call", return_value=_word()) as call, \
+             patch("bot.lesson.tts_many", side_effect=lambda items: [b"mp3"] * len(items)):
+            out = lesson.start_lesson(make_cfg(), self.store, self.tg)
+        self.assertEqual(call.call_args.args[0], "gemini-3.5-flash-lite")
+        self.assertIn("model: gemini-3.5-flash-lite", out)
+
+    def test_list_failure_is_explained(self):
+        with patch("bot.gemini.requests.get", side_effect=requests.ConnectionError):
+            webhook.handle_update(make_cfg(), {"update_id": 9, "message": {"text": "/model", "chat": {"id": int(CHAT)}}},
+                                  self.store, self.tg)
+        self.assertIn("Chưa lấy được", self.tg.text.call_args.args[0])
 
 
 class ValidateTest(unittest.TestCase):

@@ -5,6 +5,8 @@ Phiên bản theo [SemVer](https://semver.org/lang/vi/).
 ## 0.7.1 - 2026-12-30
 
 - Hết lượt gọi Gemini (429) được báo đúng là hết lượt, kèm giờ có lại, thay vì "model bị gỡ" hoặc "bấm lại để thử".
+- Lệnh `/model`: chọn model Gemini ngay trong chat, từ danh sách Google đang mở. Bot gọi thử rồi mới lưu. Không cần sửa biến môi trường hay Redeploy.
+- Khóa Redis mới: `gemini_model`. Chạy lại `scripts/set_webhook.py` là **tùy chọn**, chỉ để `/model` hiện trong menu lệnh.
 
 ## 0.7.0 - 2026-12-30
 

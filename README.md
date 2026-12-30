@@ -23,7 +23,7 @@ Trong tiếng Hàn, âm đổi khi đứng cạnh nhau: 밥 đọc riêng là *b
 
 Bot nhớ bạn trả lời đúng hay sai để **lặp lại ngắt quãng**: từ sai quay lại vào ngày mai, từ đã thuộc giãn dần tới 60 ngày.
 
-Lệnh trong chat: `/hoc` để học thêm 1 cụm ngay (tối đa 5 cụm/ngày), `/tiendo` để xem tiến độ.
+Lệnh trong chat: `/hoc` để học thêm 1 cụm ngay (tối đa 5 cụm/ngày), `/tiendo` để xem tiến độ, `/model` để chọn model Gemini soạn bài.
 
 Bot phục vụ **một** cuộc trò chuyện (chat id của bạn). Muốn dùng, bạn triển khai một bản riêng theo hướng dẫn dưới.
 
@@ -81,7 +81,7 @@ Có thể thêm một job dự phòng sau đó 30 phút: hôm nào đã gửi r�
 | `WEBHOOK_SECRET` | ✅ cho nút bấm | Khóa Telegram gửi kèm webhook (chỉ gồm `A-Z a-z 0-9 _ -`) |
 | `GEMINI_API_KEY` | ✅ | Key Google AI Studio |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | ✅ | Lấy ở mục REST API của database |
-| `GEMINI_MODELS` | | Các model ưu tiên, cách nhau bằng dấu phẩy. Trống = tự chọn bản Flash mới nhất |
+| `GEMINI_MODELS` | | Các model ưu tiên, cách nhau bằng dấu phẩy. Trống = tự chọn bản Flash mới nhất. Model chọn bằng `/model` được ưu tiên hơn |
 | `LEVEL` | | Trình độ, mặc định `TOPIK I (người mới bắt đầu)` |
 | `TTS_VOICE` | | Giọng đọc, mặc định `ko-KR-SunHiNeural` |
 | `FORCE_MODE` | | Chỉ để test: `learn`, `review`, `exam` hoặc `recap` |
@@ -99,8 +99,8 @@ Muốn làm tiếp dự án (người hay AI): bắt đầu từ [`AGENTS.md`](A
 |---|---|
 | Lệnh `/hoc`, `/tiendo` không phản hồi, hoặc trả lời quiz mà tiến độ không đổi | Chạy lại `set_webhook.py https://<project>.vercel.app/` để nhận đủ loại cập nhật |
 | Bấm nút không phản hồi | `set_webhook.py info`, xem `last_error_message` |
-| Bot báo hết lượt gọi Gemini | Đợi, hoặc thêm một model Flash-Lite vào cuối `GEMINI_MODELS` (tên lấy từ `check_models.py`), Redeploy |
-| Bot báo model Gemini lỗi | `check_models.py`, cập nhật `GEMINI_MODELS`, Redeploy |
+| Bot báo hết lượt gọi Gemini | Đợi, hoặc gõ `/model` đổi sang một bản Flash-Lite |
+| Bot báo model Gemini lỗi | Gõ `/model` chọn model khác, hoặc bấm "Tự động" |
 | Muốn gửi lại lời mời hôm nay | Upstash CLI: `DEL sent:<yyyy-mm-dd>` |
 | Muốn học thêm hoặc thi lại trong ngày | `DEL lesson:<yyyy-mm-dd>` `DEL exam:<yyyy-mm-dd>` hoặc `DEL recap:<yyyy-mm-dd>` |
 | Muốn thử một chế độ cụ thể | Đặt `FORCE_MODE`, Redeploy; xong nhớ xóa |

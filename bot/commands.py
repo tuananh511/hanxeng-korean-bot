@@ -1,7 +1,7 @@
-"""Lệnh gõ trong chat: /hoc (học thêm), /tiendo (xem tiến độ), /help."""
+"""Lệnh gõ trong chat: /hoc (học thêm), /tiendo (xem tiến độ), /model (chọn model Gemini), /help."""
 from datetime import date
 
-from . import srs
+from . import models, srs
 from .config import Settings
 from .exam import EXAM_MIN, learned_since_exam, learned_total
 from .gemini import GeminiClient, OutOfQuota
@@ -14,7 +14,8 @@ EXTRA_MAX = 5  # số bài học thêm tối đa mỗi ngày: học dồn thì s
 HELP = (
     "🇰🇷 Mỗi sáng mình sẽ gửi bài học hoặc bài kiểm tra ngắn.\n\n"
     "/hoc: học thêm 1 cụm ngay\n"
-    "/tiendo: xem tiến độ"
+    "/tiendo: xem tiến độ\n"
+    "/model: chọn model Gemini soạn bài"
 )
 
 
@@ -34,6 +35,8 @@ def handle_command(
     if command == "/tiendo":
         tg.text(progress(store, today))
         return "ok: tiến độ"
+    if command == "/model":
+        return models.send_menu(cfg, store, tg)
     tg.text(HELP)
     return "ok: help"
 

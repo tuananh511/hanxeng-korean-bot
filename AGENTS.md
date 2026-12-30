@@ -30,7 +30,7 @@ uv run --with redis python tools/simulate.py         # mô phỏng 12 tuần; c�
 - **Phần chạy mỗi sáng phải ngắn**: cron-job.org ngắt sau khoảng 30 giây. Việc dài thì gửi lời mời kèm nút, chạy trong webhook.
 - `api/` chỉ làm HTTP; logic nằm ở `bot/`.
 - Hành vi mới phải có test. Test không gọi mạng; dùng `tests/fakes.py`.
-- Không đoán tên model Gemini: xem bằng `scripts/check_models.py`.
+- Không đoán tên model Gemini: xem bằng `/model` hoặc `scripts/check_models.py`.
 - Đổi dữ liệu Redis thì giữ tương thích với dữ liệu đang có, hoặc ghi rõ cách chuyển đổi trong `CHANGELOG.md`.
 
 ## Việc thường gặp

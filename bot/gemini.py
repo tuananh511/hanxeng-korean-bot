@@ -5,11 +5,21 @@ from typing import Callable, Iterator
 import requests
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
-_FLASH = re.compile(r"gemini-(\d+(?:\.\d+)?)-flash")  # chỉ lấy tên "sạch", loại lite/preview/tts...
+# chỉ lấy tên "sạch" của bản ổn định, loại preview, tts, image...
+_NAME = re.compile(r"gemini-(\d+(?:\.\d+)?)-(flash|flash-lite|pro)")
 
 
-def discover_latest_flash(api_key: str) -> str | None:
-    """Hỏi ListModels, chọn gemini-<version>-flash cao nhất mà key này gọi được."""
+def model_kind(name: str) -> str | None:
+    """'flash', 'flash-lite' hoặc 'pro'; None nếu không phải tên model bot dùng được."""
+    match = _NAME.fullmatch(name)
+    return match.group(2) if match else None
+
+
+def available_models(api_key: str) -> list[str]:
+    """Hỏi ListModels: các model ổn định đang có, bản mới nhất trước.
+
+    Có trong danh sách chưa chắc còn lượt gọi; muốn chắc thì dùng try_model.
+    """
     r = requests.get(
         f"{BASE}/models",
         params={"pageSize": 1000},
@@ -17,25 +27,44 @@ def discover_latest_flash(api_key: str) -> str | None:
         timeout=10,
     )
     r.raise_for_status()
-    best = None
+    found = []
     for m in r.json().get("models", []):
-        if "generateContent" not in m.get("supportedGenerationMethods", []):
-            continue
-        name = m["name"].removeprefix("models/")
-        match = _FLASH.fullmatch(name)
-        if not match:
-            continue
-        version = tuple(int(p) for p in match.group(1).split("."))
-        if best is None or version > best[0]:
-            best = (version, name)
-    return best[1] if best else None
+        match = _NAME.fullmatch(m["name"].removeprefix("models/"))
+        if match and "generateContent" in m.get("supportedGenerationMethods", []):
+            found.append((tuple(int(p) for p in match.group(1).split(".")), match.group(0)))
+    return [name for _, name in sorted(found, key=lambda item: item[0], reverse=True)]
+
+
+def discover_latest_flash(api_key: str) -> str | None:
+    return next((name for name in available_models(api_key) if model_kind(name) == "flash"), None)
+
+
+def try_model(api_key: str, model: str) -> str | None:
+    """Gọi thử một câu rất ngắn. None là dùng được, không thì trả lý do bằng tiếng Việt."""
+    try:
+        r = requests.post(
+            f"{BASE}/models/{model}:generateContent",
+            headers={"x-goog-api-key": api_key},
+            json={"contents": [{"parts": [{"text": "Trả lời đúng một chữ: ok"}]}]},
+            timeout=30,
+        )
+    except requests.RequestException:
+        return "không kết nối được hoặc trả lời quá chậm"
+    if r.status_code < 400:
+        return None
+    return {
+        429: "đang hết lượt, hoặc gói của bạn không có lượt cho model này",
+        404: "Google không còn mở model này",
+        403: "key không có quyền dùng",
+    }.get(r.status_code, f"lỗi HTTP {r.status_code}")
 
 
 class OutOfQuota(RuntimeError):
     """Mọi model đều trả 429: hết lượt gọi, thử lại ngay cũng vô ích."""
 
     HINT = ("⏳ Gemini đang hết lượt gọi. Đợi vài phút rồi thử lại; nếu vẫn vậy là đã hết lượt trong ngày, "
-            "sẽ có lại sau khoảng 15:00 (mùa hè 14:00) giờ Việt Nam.")
+            "sẽ có lại sau khoảng 15:00 (mùa hè 14:00) giờ Việt Nam. "
+            "Muốn học ngay thì gõ /model để đổi sang model khác.")
 
 
 class GeminiClient:

@@ -33,5 +33,6 @@ if __name__ == "__main__":
         print("setMyCommands:", call("setMyCommands", commands=[
             {"command": "hoc", "description": "Học thêm 1 cụm"},
             {"command": "tiendo", "description": "Xem tiến độ"},
+            {"command": "model", "description": "Chọn model Gemini"},
         ]))
     print("getWebhookInfo:", call("getWebhookInfo"))
