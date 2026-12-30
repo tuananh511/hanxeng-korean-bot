@@ -6,7 +6,7 @@ from .commands import handle_command, sync_menu
 from .config import Settings
 from .daily import exam_invite_rows, invite_rows, recap_invite_rows
 from .exam import send_exam
-from .gemini import GeminiClient, OutOfQuota
+from .gemini import GeminiClient, GeminiError
 from .lesson import start_lesson
 from .recap import send_recap
 from .store import Store, acquire, finish, release
@@ -111,7 +111,7 @@ def _run_once(
         result = job()
     except Exception as ex:
         release(store, lock_key)
-        text = ex.HINT if isinstance(ex, OutOfQuota) else f"⚠️ Soạn {name} bị lỗi. Bấm lại để thử lần nữa nhé."
+        text = ex.hint if isinstance(ex, GeminiError) else f"⚠️ Soạn {name} bị lỗi. Bấm lại để thử lần nữa nhé."
         tg.edit_text(message_id, text, rows=rows)
         raise
 

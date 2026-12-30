@@ -1,64 +1,47 @@
 """Lệnh /model: chọn model Gemini MIỄN PHÍ ngay trong chat.
 
-Google không có API nào nói model nào miễn phí, nên bot loại các dòng trả phí đã biết rồi gọi thử từng model còn lại:
-hạn mức bằng 0 thì ẩn. Kết quả nhớ 1 ngày để mở menu nhiều lần không tốn lượt.
+Google không có API nào nói model nào miễn phí. Bot loại các dòng trả phí đã biết (xem gemini._PAID); model nào khi soạn
+bài mới lộ ra là không miễn phí hoặc đã bị gỡ thì ghi nhớ và ẩn. Không gọi thử lúc mở menu hay lúc chọn: tốn lượt, và
+gói miễn phí hay quá tải nên gọi thử hỏng không có nghĩa là model không dùng được.
+
 Lựa chọn nằm ở Redis và được ưu tiên hơn GEMINI_MODELS. Model đã chọn mà lỗi thì vẫn chuyển sang các model sau.
 """
-import json
-from concurrent.futures import ThreadPoolExecutor
+from typing import Iterable
 
 import requests
 
-from . import gemini
 from .config import Settings
+from .gemini import available_models
 from .store import Store
 from .telegram import Telegram
 
 KEY = "gemini_model"
-CACHE = "free_models"
-CACHE_TTL = 86400
-AUTO = "auto"        # nút "Tự động": bỏ lựa chọn, quay về GEMINI_MODELS hoặc tự tìm
-RESCAN = "scan"      # nút "Kiểm tra lại": bỏ kết quả đã nhớ
+UNUSABLE = "unusable_models"
+UNUSABLE_TTL = 7 * 86400   # sau một tuần cho hiện lại, phòng khi Google mở lại
+AUTO = "auto"              # nút "Tự động": bỏ lựa chọn, quay về GEMINI_MODELS hoặc tự tìm
 MAX_SHOWN = 8
-PROBLEMS = {
-    gemini.BUSY: "đang hết lượt miễn phí, thử lại sau",
-    gemini.PAID: "không có lượt miễn phí",
-    gemini.CLOSED: "Google không mở model này cho key của bạn",
-    gemini.UNKNOWN: "Google chưa trả lời được, thử lại sau",
-}
 
 
 def preferred(cfg: Settings, store: Store) -> tuple[str, ...]:
-    """Thứ tự model để thử: bạn chọn bằng /model, rồi GEMINI_MODELS. Trống thì GeminiClient tự tìm."""
+    """Thứ tự model để thử: bạn chọn bằng /model, rồi GEMINI_MODELS. Sau đó GeminiClient tự tìm thêm."""
     chosen = store.cmd("GET", KEY)
     return tuple(dict.fromkeys([*([chosen] if chosen else []), *cfg.gemini_models]))
 
 
-def free_models(cfg: Settings, store: Store, tg: Telegram) -> list[str]:
-    cached = store.cmd("GET", CACHE)
-    if cached:
-        return json.loads(cached)
-    names = gemini.available_models(cfg.gemini_key)[:MAX_SHOWN]
-    if not names:
-        return []
-    tg.text("⏳ Đang kiểm tra model nào miễn phí…")
-    with ThreadPoolExecutor(max_workers=len(names)) as pool:
-        results = list(pool.map(lambda name: gemini.probe(cfg.gemini_key, name), names))
-    free = [name for name, result in zip(names, results) if result not in (gemini.PAID, gemini.CLOSED)]
-    if free and gemini.UNKNOWN not in results:  # chưa rõ hết thì lần sau kiểm tra lại
-        store.cmd("SET", CACHE, json.dumps(free), "EX", CACHE_TTL)
-    return free
+def remember_unusable(store: Store, names: Iterable[str]) -> None:
+    commands = [("SADD", UNUSABLE, name) for name in names]
+    if commands:
+        store.tx(*commands, ("EXPIRE", UNUSABLE, UNUSABLE_TTL))
 
 
 def send_menu(cfg: Settings, store: Store, tg: Telegram) -> str:
     try:
-        names = free_models(cfg, store, tg)
+        names = available_models(cfg.gemini_key)
     except requests.RequestException:
         tg.text("⚠️ Chưa lấy được danh sách model từ Google. Lát nữa gõ /model lại nhé.")
         return "failed: không có danh sách model"
-    if not names:
-        tg.text("⚠️ Không thấy model miễn phí nào cho key này. Kiểm tra tại aistudio.google.com/rate-limit nhé.")
-        return "failed: không có model miễn phí"
+    hidden = set(store.cmd("SMEMBERS", UNUSABLE) or [])
+    names = [name for name in names if name not in hidden][:MAX_SHOWN]
 
     chosen = store.cmd("GET", KEY)
     if chosen:
@@ -70,11 +53,12 @@ def send_menu(cfg: Settings, store: Store, tg: Telegram) -> str:
     else:
         current = "tự động"
     rows = [[(("✅ " if name == chosen else "") + name, f"model:{name}")] for name in names]
-    rows.append([(("" if chosen else "✅ ") + "🔄 Tự động", f"model:{AUTO}"), ("🔍 Kiểm tra lại", f"model:{RESCAN}")])
+    rows.append([(("" if chosen else "✅ ") + "🔄 Tự động", f"model:{AUTO}")])
     tg.text(
         f"🤖 Model soạn bài: {current}\n\n"
-        "Các model miễn phí, mới nhất ở trên. Hay hết lượt thì chọn bản có chữ flash-lite: "
-        "nhẹ hơn nhưng thường được nhiều lượt hơn hẳn.",
+        "Các model miễn phí, mới nhất ở trên. Bản mới soạn hay hơn nhưng hay quá tải và ít lượt; "
+        "bản flash-lite nhẹ hơn, ít bị nghẽn và nhiều lượt hơn.\n\n"
+        "Model bạn chọn bị nghẽn thì bot tự dùng model khác để bạn vẫn có bài.",
         rows=rows,
     )
     return f"ok: menu {len(names)} model"
@@ -87,23 +71,10 @@ def choose(cfg: Settings, store: Store, tg: Telegram, callback_id: str, message_
         source = "theo GEMINI_MODELS" if cfg.gemini_models else "bản Flash mới nhất"
         tg.edit_text(message_id, f"✅ Từ giờ bot tự chọn model ({source}).")
         return "ok: model tự động"
-    if name == RESCAN:
-        tg.answer_callback(callback_id, "Đang kiểm tra lại…")
-        tg.edit_text(message_id, "🔍 Danh sách mới ở tin nhắn dưới.")
-        store.cmd("DEL", CACHE)
-        return send_menu(cfg, store, tg)
     if not name.startswith("gemini-"):
-        tg.answer_callback(callback_id)
+        tg.answer_callback(callback_id, "Nút này đã cũ, gõ /model lại nhé")
         return "ignored: tên model lạ"
-
-    tg.answer_callback(callback_id, "Đang thử…")
-    tg.edit_text(message_id, f"⏳ Đang thử {name}…")
-    result = gemini.probe(cfg.gemini_key, name)
-    if result != gemini.OK:
-        if result in (gemini.PAID, gemini.CLOSED):
-            store.cmd("DEL", CACHE)
-        tg.edit_text(message_id, f"⚠️ {name}: {PROBLEMS[result]}.\nBot giữ model cũ. Gõ /model để chọn cái khác.")
-        return f"failed: {name}: {result}"
     store.cmd("SET", KEY, name)
-    tg.edit_text(message_id, f"✅ Từ bài sau, {name} sẽ soạn bài.")
+    tg.answer_callback(callback_id, "Đã chọn")
+    tg.edit_text(message_id, f"✅ Đã chọn {name}. Gõ /hoc để thử ngay.")
     return f"ok: chọn {name}"

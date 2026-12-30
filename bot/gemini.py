@@ -1,5 +1,6 @@
 import json
 import re
+import time
 from typing import Callable, Iterator
 
 import requests
@@ -17,7 +18,7 @@ _PAID = re.compile(r"-(pro|neon|carbon|argon)\b")  # bảng giá Google 12/2026:
 def available_models(api_key: str) -> list[str]:
     """Hỏi ListModels: các model soạn chữ, ổn định, không thuộc dòng trả phí. Bản mới nhất trước.
 
-    ListModels không cho biết model nào miễn phí với key này; muốn chắc thì dùng probe.
+    ListModels không cho biết model nào miễn phí với key này; model nào hóa ra không miễn phí thì bot ghi nhớ khi dùng (xem models.remember_unusable).
     """
     r = requests.get(
         f"{BASE}/models",
@@ -49,44 +50,47 @@ def automatic_models(api_key: str) -> list[str]:
     return [name for name in picks if name]
 
 
-OK, BUSY, PAID, CLOSED, UNKNOWN = "ok", "busy", "paid", "closed", "unknown"
+CALL_TIMEOUT = 40   # giây mỗi lần gọi. Gói miễn phí có lúc treo rất lâu: bỏ sớm để kịp thử model khác
+BUSY_WAIT = 2       # giây nghỉ trước khi thử lại model đang quá tải
+OVERLOADED = (500, 502, 503, 504)
 
 
-def probe(api_key: str, model: str) -> str:
-    """Gọi thử một câu rất ngắn (tốn 1 lượt).
-
-    OK dùng được; BUSY hết lượt tạm thời; PAID gói miễn phí không có lượt nào; CLOSED Google không cho key này dùng;
-    UNKNOWN không rõ vì lỗi mạng hay máy chủ.
-    """
-    try:
-        r = requests.post(
-            f"{BASE}/models/{model}:generateContent",
-            headers={"x-goog-api-key": api_key},
-            json={"contents": [{"parts": [{"text": "Trả lời đúng một chữ: ok"}]}]},
-            timeout=20,
-        )
-    except requests.RequestException:
-        return UNKNOWN
-    if r.status_code < 400:
-        return OK
-    if r.status_code == 429:  # hạn mức bằng 0 nghĩa là model này không có gói miễn phí
-        return PAID if re.search(r"limit: 0\b", r.text) else BUSY
-    return CLOSED if r.status_code in (400, 403, 404) else UNKNOWN
+def _unusable(status: int, body: str) -> bool:
+    """Model này key không dùng miễn phí được, chờ cũng vậy: đã bị gỡ, không có quyền, hoặc hạn mức bằng 0."""
+    return status in (403, 404) or (status == 429 and re.search(r"limit: 0\b", body) is not None)
 
 
-class OutOfQuota(RuntimeError):
-    """Mọi model đều trả 429: hết lượt gọi, thử lại ngay cũng vô ích."""
+def _reason(status: int, body: str) -> str:
+    """Lý do lỗi để hiện cho người dùng."""
+    if status == 429:
+        return "không có lượt miễn phí (429)" if _unusable(status, body) else "hết lượt miễn phí (429)"
+    if status in OVERLOADED:
+        return f"Google đang quá tải ({status})"
+    if status in (403, 404):
+        return f"đã bị gỡ hoặc không mở cho key này ({status})"
+    return f"lỗi HTTP {status}"
 
-    HINT = ("⏳ Gemini đang hết lượt gọi. Đợi vài phút rồi thử lại; nếu vẫn vậy là đã hết lượt trong ngày, "
-            "sẽ có lại sau khoảng 15:00 (mùa hè 14:00) giờ Việt Nam. "
-            "Muốn học ngay thì gõ /model để đổi sang model khác.")
+
+class GeminiError(RuntimeError):
+    """Mọi model đều không soạn được. `hint` là lời giải thích cho người dùng."""
+
+    def __init__(self, failures: dict[str, str]):
+        super().__init__("Gemini thất bại: " + "; ".join(f"{m}: {why}" for m, why in failures.items()))
+        details = "\n".join(f"• {m}: {why}" for m, why in failures.items())
+        self.hint = f"⚠️ Chưa soạn được bài. Mình đã thử:\n{details}\n\n"
+        if failures and all("hết lượt" in why for why in failures.values()):
+            self.hint += ("Đợi vài phút rồi thử lại; nếu vẫn vậy là đã hết lượt trong ngày, "
+                          "sẽ có lại sau khoảng 15:00 (mùa hè 14:00) giờ Việt Nam.")
+        else:
+            self.hint += "Đợi vài phút rồi thử lại, hoặc gõ /model để đổi model."
 
 
 class GeminiClient:
     def __init__(self, api_key: str, models: tuple[str, ...]):
         self._key = api_key
         self._models = models
-        self.out_of_quota: set[str] = set()  # model trả 429 trong lần chạy này
+        self.failures: dict[str, str] = {}   # model → lý do lỗi trong lần chạy này
+        self.unusable: set[str] = set()      # model không dùng miễn phí được, nên ẩn khỏi /model
 
     def _candidates(self) -> Iterator[str]:
         seen = set()
@@ -101,18 +105,17 @@ class GeminiClient:
         yield from (m for m in automatic if m not in seen)
 
     def _call(self, model: str, prompt: str, schema: dict) -> dict:
-        r = requests.post(
-            f"{BASE}/models/{model}:generateContent",
-            headers={"x-goog-api-key": self._key},
-            json={
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {
-                    "responseMimeType": "application/json",
-                    "responseSchema": schema,
-                },
-            },
-            timeout=60,  # model mới suy nghĩ lâu; chỉ gọi trong webhook nên không vướng hạn 30 giây của cron
-        )
+        config = {"responseMimeType": "application/json", "responseSchema": schema}
+        # soạn một cụm không cần suy nghĩ lâu. Model cũ không hiểu thinkingLevel thì trả 400: gọi lại không kèm
+        for extra in ({"thinkingConfig": {"thinkingLevel": "low"}}, {}):
+            r = requests.post(
+                f"{BASE}/models/{model}:generateContent",
+                headers={"x-goog-api-key": self._key},
+                json={"contents": [{"parts": [{"text": prompt}]}], "generationConfig": config | extra},
+                timeout=CALL_TIMEOUT,
+            )
+            if r.status_code != 400:
+                break
         r.raise_for_status()
         return json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
 
@@ -120,24 +123,26 @@ class GeminiClient:
         self, prompt: str, schema: dict, validate: Callable[[dict], bool]
     ) -> tuple[dict, str]:
         """Trả về (kết quả, tên model đã dùng)."""
-        errors = []
         for model in self._candidates():
-            for _ in range(2):  # 2 lần/model: đề phòng JSON hỏng hoặc từ trùng
+            for attempt in range(2):  # lần 2: đề phòng quá tải thoáng qua, JSON hỏng hoặc từ trùng
                 try:
                     result = self._call(model, prompt, schema)
                 except requests.HTTPError as e:
-                    errors.append(f"{model}: HTTP {e.response.status_code}")
-                    if e.response.status_code == 429:
-                        self.out_of_quota.add(model)
-                    break  # lỗi HTTP thì sang model khác, không thử lại model này
+                    status, body = e.response.status_code, str(e.response.text)
+                    self.failures[model] = _reason(status, body)
+                    if _unusable(status, body):
+                        self.unusable.add(model)
+                    if status in OVERLOADED and attempt == 0:
+                        time.sleep(BUSY_WAIT)
+                        continue
+                    break
                 except requests.Timeout:
-                    errors.append(f"{model}: quá 60 giây")
-                    break  # thử lại cũng dễ chậm như vậy: sang model khác cho kịp giới hạn của Vercel
-                except (requests.RequestException, ValueError, KeyError, IndexError) as e:
-                    errors.append(f"{model}: {type(e).__name__}")
+                    self.failures[model] = f"quá {CALL_TIMEOUT} giây không trả lời"
+                    break  # thử lại cũng dễ treo như vậy: sang model khác cho kịp giới hạn của Vercel
+                except (requests.RequestException, ValueError, KeyError, IndexError, TypeError) as e:
+                    self.failures[model] = f"trả lời hỏng ({type(e).__name__})"
                     continue
                 if validate(result):
                     return result, model
-                errors.append(f"{model}: bài không hợp lệ hoặc trùng")
-        only_quota = errors and all(error.endswith("HTTP 429") for error in errors)
-        raise (OutOfQuota if only_quota else RuntimeError)("Gemini thất bại: " + "; ".join(errors))
+                self.failures[model] = "bài soạn không đạt hoặc trùng từ cũ"
+        raise GeminiError(self.failures)

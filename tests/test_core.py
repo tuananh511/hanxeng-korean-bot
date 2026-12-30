@@ -14,8 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from bot import daily, exam, lesson, review, webhook  # noqa: E402
 from bot.config import Settings  # noqa: E402
-from bot.gemini import GeminiClient, OutOfQuota, automatic_models  # noqa: E402
-from bot.models import preferred  # noqa: E402
+from bot.gemini import GeminiClient, GeminiError, automatic_models  # noqa: E402
+from bot.models import preferred, remember_unusable  # noqa: E402
 from bot.telegram import TelegramError  # noqa: E402
 from fakes import FakeStore  # noqa: E402
 
@@ -86,44 +86,81 @@ class GeminiTest(unittest.TestCase):
         self.assertEqual(result["ko"], "물")
 
 
-class QuotaTest(unittest.TestCase):
-    def client(self, statuses, models):
+class FailureTest(unittest.TestCase):
+    """Gói miễn phí hay hết lượt, quá tải hoặc treo: phải đổi model và nói rõ lý do."""
+
+    def client(self, answers, models, listing=()):
+        """answers: tên model → danh sách trả lời lần lượt (mã HTTP, (mã, nội dung) hoặc exception); hết thì lặp cái cuối."""
         ok = {"candidates": [{"content": {"parts": [{"text": json.dumps(_word())}]}}]}
+        self.calls = []
 
         def fake_post(url, **kw):
-            status = next(s for name, s in statuses.items() if name in url)
-            return _resp(status, ok)
+            name = url.rsplit("/", 1)[1].split(":")[0]
+            self.calls.append((name, kw["json"]["generationConfig"]))
+            queue = answers[name]
+            answer = queue.pop(0) if len(queue) > 1 else queue[0]
+            if isinstance(answer, Exception):
+                raise answer
+            status, text = answer if isinstance(answer, tuple) else (answer, "")
+            response = _resp(status, ok)
+            response.text = text
+            return response
 
-        for p in (patch("bot.gemini.requests.post", side_effect=fake_post),
-                  patch("bot.gemini.requests.get", return_value=_resp(200, {"models": []})),
+        for p in (patch("bot.gemini.requests.post", side_effect=fake_post), patch("bot.gemini.time.sleep"),
+                  patch("bot.gemini.requests.get",
+                        return_value=_resp(200, {"models": [_model(n) for n in listing]})),
                   patch("bot.lesson.tts_many", side_effect=lambda items: [b"mp3"] * len(items))):
             p.start()
             self.addCleanup(p.stop)
         return GeminiClient("k", models)
 
-    def notice(self, status):
-        tg, models = MagicMock(), ("main", "backup")
-        lesson.start_lesson(make_cfg(gemini_models=models), FakeStore(), tg,
-                            self.client({"main": status, "backup": 200}, models))
-        return tg.text.call_args_list[0].args[0]
+    def names(self):
+        return [name for name, _ in self.calls]
 
-    def test_notice_tells_quota_apart_from_broken_model(self):
-        self.assertIn("hết lượt", self.notice(429))
-        self.assertIn("đã bị gỡ", self.notice(404))
+    def notice(self, answer):
+        tg, models, store = MagicMock(), ("main", "backup"), FakeStore()
+        lesson.start_lesson(make_cfg(gemini_models=models), store, tg,
+                            self.client({"main": [answer], "backup": [200]}, models))
+        return tg.text.call_args_list[0].args[0], store.cmd("SMEMBERS", "unusable_models")
 
-    def test_button_and_command_say_when_all_models_are_out_of_quota(self):
-        gem = self.client({"m1": 429}, ("m1",))
+    def test_notice_gives_the_real_reason_and_hides_only_unusable_models(self):
+        for answer, reason, hidden in (
+            ((429, "limit: 20, model: x"), "hết lượt", []), ((429, "limit: 0, model: x"), "không có lượt", ["main"]),
+            (503, "quá tải (503)", []), (404, "đã bị gỡ", ["main"]), (requests.ReadTimeout(), "không trả lời", []),
+        ):
+            with self.subTest(reason):
+                text, unusable = self.notice(answer)
+                self.assertIn(reason, text)
+                self.assertIn("backup", text)
+                self.assertEqual(unusable, hidden)
+
+    def test_overloaded_model_is_retried_once_then_flash_lite_takes_over(self):
+        client = self.client({"gemini-helium": [503], "gemini-3.8-flash": [requests.ReadTimeout()],
+                              "gemini-3.5-flash-lite": [200]}, ("gemini-helium",),
+                             listing=("gemini-3.8-flash", "gemini-3.5-flash-lite"))
+        self.assertEqual(client.generate_json("p", {}, lambda w: True)[1], "gemini-3.5-flash-lite")
+        self.assertEqual(self.names(), ["gemini-helium"] * 2 + ["gemini-3.8-flash", "gemini-3.5-flash-lite"])
+
+    def test_short_overload_does_not_change_model(self):
+        client = self.client({"m1": [503, 200]}, ("m1",))
+        self.assertEqual(client.generate_json("p", {}, lambda w: True)[1], "m1")
+
+    def test_model_without_thinking_level_is_called_again_without_it(self):
+        client = self.client({"m1": [400, 200]}, ("m1",))
+        client.generate_json("p", {}, lambda w: True)
+        self.assertEqual(["thinkingConfig" in config for _, config in self.calls], [True, False])
+
+    def test_button_and_command_list_reasons_when_every_model_fails(self):
+        gem = self.client({"m1": [(429, "limit: 20")], "m2": [503]}, ("m1", "m2"))
         command = {"update_id": 1, "message": {"text": "/hoc", "chat": {"id": int(CHAT)}}}
         for update, method in ((_tap(f"learn:{TODAY}"), "edit_text"), (command, "text")):
             tg = MagicMock()
-            with patch("bot.util.today_vn", return_value=TODAY), self.assertRaises(OutOfQuota):
+            with patch("bot.util.today_vn", return_value=TODAY), self.assertRaises(GeminiError):
                 webhook.handle_update(make_cfg(), update, FakeStore(), tg, gem)
-            self.assertIn(OutOfQuota.HINT, getattr(tg, method).call_args.args)
-
-    def test_mixed_errors_are_not_reported_as_quota(self):
-        with self.assertRaises(RuntimeError) as caught:
-            self.client({"main": 429, "backup": 500}, ("main", "backup")).generate_json("p", {}, lambda w: True)
-        self.assertNotIsInstance(caught.exception, OutOfQuota)
+            shown = " ".join(map(str, getattr(tg, method).call_args.args))
+            for part in ("m1: hết lượt", "m2: Google đang quá tải", "/model"):
+                self.assertIn(part, shown)
+        self.assertIn("15:00", GeminiError({"a": "hết lượt miễn phí (429)"}).hint)
 
 
 class ModelMenuTest(unittest.TestCase):
@@ -132,33 +169,21 @@ class ModelMenuTest(unittest.TestCase):
         "gemini-4-carbon", "gemini-4-neon", "gemini-2.5-pro", "gemini-3.1-pro-preview", "gemini-3-flash-preview",
         "gemini-flash-latest", "gemini-3.8-flash-tts", "gemini-2.5-flash-image", "gemini-3.8-live", "gemini-embedding-2",
         "gemini-omni-1.1-flash", "gemini-decision-2", "gemini-2.0-flash-001", "gemma-4"]
-    NO_FREE_QUOTA = "Quota exceeded for metric: generate_content_free_tier_requests, limit: 0, model: x"
-    USED_UP = "Quota exceeded for metric: generate_content_free_tier_requests, limit: 20, model: x"
 
     def setUp(self):
-        self.store, self.tg, self.answers, self.probed = FakeStore(), MagicMock(), {}, []
+        self.store, self.tg, self.count = FakeStore(), MagicMock(), 0
         listing = {"models": [_model(n) for n in reversed(self.FREE + self.HIDDEN)]}
-
-        def fake_post(url, **kw):
-            name = url.rsplit("/", 1)[1].split(":")[0]
-            self.probed.append(name)
-            status, text = self.answers.get(name, (200, ""))
-            response = _resp(status)
-            response.text = text
-            return response
-
         for p in (patch("bot.gemini.requests.get", side_effect=lambda *a, **k: _resp(200, listing)),
-                  patch("bot.gemini.requests.post", side_effect=fake_post)):
+                  patch("bot.gemini.requests.post", side_effect=AssertionError("menu không được tốn lượt gọi"))):
             p.start()
             self.addCleanup(p.stop)
 
     def menu(self, **cfg):
-        self.count = getattr(self, "count", 0) + 1
+        self.count += 1
         update = {"update_id": self.count, "message": {"text": "/model", "chat": {"id": int(CHAT)}}}
         webhook.handle_update(make_cfg(**cfg), update, self.store, self.tg)
         call = self.tg.text.call_args
-        rows = call.kwargs.get("rows") or []
-        return call.args[0], [data.removeprefix("model:") for row in rows for _, data in row]
+        return call.args[0], [data.removeprefix("model:") for row in call.kwargs.get("rows") or [] for _, data in row]
 
     def tap(self, name):
         return webhook.handle_update(make_cfg(), _tap(f"model:{name}"), self.store, self.tg)
@@ -166,28 +191,13 @@ class ModelMenuTest(unittest.TestCase):
     def test_menu_shows_only_free_text_models_newest_first(self):
         text, buttons = self.menu()
         self.assertIn("m1 (theo GEMINI_MODELS)", text)
-        self.assertEqual(buttons, [*self.FREE, "auto", "scan"])
+        self.assertEqual(buttons, [*self.FREE, "auto"])
         self.assertTrue(all(len(f"model:{b}".encode()) <= 64 for b in buttons))  # giới hạn của Telegram
         self.assertIn("tự động", self.menu(gemini_models=())[0])
 
-    def test_models_without_free_quota_or_closed_are_hidden_but_used_up_ones_stay(self):
-        self.answers = {"gemini-helium": (429, self.NO_FREE_QUOTA), "gemini-3.6-flash": (404, ""),
-                        "gemini-3.8-flash": (429, self.USED_UP)}
-        self.assertEqual(self.menu()[1], ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", "auto", "scan"])
-
-    def test_scan_is_remembered_until_asked_again(self):
-        self.menu()
-        self.menu()
-        self.assertEqual(sorted(self.probed), sorted(self.FREE))
-        self.answers = {"gemini-helium": (429, self.NO_FREE_QUOTA)}
-        self.tap("scan")
-        self.assertNotIn("gemini-helium", self.menu()[1])
-        self.assertEqual(len(self.probed), 2 * len(self.FREE))
-
-    def test_uncertain_scan_is_not_remembered(self):
-        self.answers = {"gemini-helium": (503, "")}
-        self.assertIn("gemini-helium", self.menu()[1])
-        self.assertIsNone(self.store.cmd("GET", "free_models"))
+    def test_models_found_unusable_are_hidden(self):
+        remember_unusable(self.store, {"gemini-helium"})
+        self.assertEqual(self.menu()[1], [*self.FREE[1:], "auto"])
 
     def test_choice_is_used_first_and_auto_restores_config(self):
         self.assertTrue(self.tap("gemini-3.5-flash-lite").startswith("ok"))
@@ -197,15 +207,8 @@ class ModelMenuTest(unittest.TestCase):
         self.assertIn("✅ gemini-3.5-flash-lite", labels)
         self.tap("auto")
         self.assertEqual(preferred(make_cfg(), self.store), ("m1",))
-
-    def test_unusable_model_is_not_saved(self):
-        self.tap("gemini-3.8-flash")
-        for answer, reason in ((self.USED_UP, "đang hết lượt"), (self.NO_FREE_QUOTA, "không có lượt miễn phí")):
-            self.answers = {"gemini-helium": (429, answer)}
-            self.assertTrue(self.tap("gemini-helium").startswith("failed"))
-            self.assertIn(reason, self.tg.edit_text.call_args.args[1])
-        self.assertEqual(self.store.cmd("GET", "gemini_model"), "gemini-3.8-flash")
-        self.assertTrue(self.tap("../x").startswith("ignored"))
+        for old_button in ("scan", "../x"):
+            self.assertTrue(self.tap(old_button).startswith("ignored"))
 
     def test_lesson_asks_chosen_model_first(self):
         self.tap("gemini-3.5-flash-lite")
@@ -218,11 +221,6 @@ class ModelMenuTest(unittest.TestCase):
     def test_list_failure_is_explained(self):
         with patch("bot.gemini.requests.get", side_effect=requests.ConnectionError):
             self.assertIn("Chưa lấy được", self.menu()[0])
-
-    def test_slow_model_is_not_tried_twice(self):
-        with patch.object(GeminiClient, "_call", side_effect=[requests.Timeout, {"x": 1}]) as call:
-            self.assertEqual(GeminiClient("k", ("slow", "next")).generate_json("p", {}, lambda w: True)[1], "next")
-        self.assertEqual(call.call_count, 2)
 
 
 class CommandMenuTest(unittest.TestCase):

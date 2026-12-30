@@ -2,6 +2,15 @@
 
 Phiên bản theo [SemVer](https://semver.org/lang/vi/).
 
+## 0.7.3 - 2026-12-30
+
+- Sửa lỗi `/model` không chọn được model nào khi Google quá tải: chọn là lưu ngay, không gọi thử nữa. Mở menu cũng không tốn lượt.
+- Google quá tải (503) hoặc treo thì bot thử lại rồi chuyển sang model khác, chốt cuối là Flash-Lite, để vẫn có bài.
+- Báo lý do thật của từng model (quá tải, hết lượt, treo, bị gỡ) thay cho câu chung chung.
+- Yêu cầu Gemini suy nghĩ ít hơn để trả lời nhanh hơn.
+- Model không miễn phí hoặc đã bị gỡ được ghi nhớ khi soạn bài và ẩn khỏi `/model` trong 7 ngày.
+- Khóa Redis `free_models` không còn dùng, thay bằng `unusable_models`.
+
 ## 0.7.2 - 2026-12-30
 
 - `/model` chỉ hiện model **miễn phí**: bỏ Pro, Neon, Carbon, rồi gọi thử từng model còn lại. Kết quả nhớ 1 ngày, có nút kiểm tra lại.

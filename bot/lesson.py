@@ -10,7 +10,7 @@ import unicodedata
 from . import util
 from .config import Settings
 from .gemini import GeminiClient
-from .models import preferred
+from .models import preferred, remember_unusable
 from .sound import RULES, TEACH_ORDER, is_hangul, romanize, shifts, spoken
 from .store import Store
 from .telegram import Telegram
@@ -172,18 +172,17 @@ def start_lesson(cfg: Settings, store: Store, tg: Telegram, gemini: GeminiClient
             w.update(ko=old["ko"], vi=old["vi"])  # giữ đúng từ đã học, dù Gemini viết khác đi
         return is_valid(w) and (bool(old) or not store.cmd("SISMEMBER", "ko_seen", w["ko"]))
 
-    word, model = gemini.generate_json(
-        build_prompt(cfg.level, topic, recent, focus, old), SCHEMA, validate=acceptable)
+    try:
+        word, model = gemini.generate_json(
+            build_prompt(cfg.level, topic, recent, focus, old), SCHEMA, validate=acceptable)
+    finally:
+        remember_unusable(store, gemini.unusable)
 
     if models and model != models[0]:
-        first = models[0]
-        if first in gemini.out_of_quota:
-            tg.text(f"ℹ️ Model '{first}' đang hết lượt gọi nên bài này do '{model}' soạn. Bạn không cần làm gì.")
-        else:
-            tg.text(
-                f"⚠️ Model Gemini '{first}' đang lỗi hoặc đã bị gỡ, "
-                f"hôm nay bot dùng '{model}'. Gõ /model để chọn model khác."
-            )
+        note = f"ℹ️ {models[0]}: {gemini.failures.get(models[0])}, nên bài này do {model} soạn."
+        if models[0] in gemini.unusable:
+            note += " Gõ /model để chọn model khác."
+        tg.text(note)
 
     voice = cfg.tts_voice
     slow, natural, *swaps = tts_many([
