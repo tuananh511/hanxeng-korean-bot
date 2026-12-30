@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bot import daily, exam, lesson, review, webhook  # noqa: E402
 from bot.config import Settings  # noqa: E402
 from bot.gemini import GeminiClient, GeminiError, automatic_models  # noqa: E402
-from bot.models import preferred, remember_unusable  # noqa: E402
+from bot.models import PRICING_URL, find, preferred  # noqa: E402
 from bot.telegram import TelegramError  # noqa: E402
 from fakes import FakeStore  # noqa: E402
 
@@ -121,18 +121,18 @@ class FailureTest(unittest.TestCase):
         tg, models, store = MagicMock(), ("main", "backup"), FakeStore()
         lesson.start_lesson(make_cfg(gemini_models=models), store, tg,
                             self.client({"main": [answer], "backup": [200]}, models))
-        return tg.text.call_args_list[0].args[0], store.cmd("SMEMBERS", "unusable_models")
+        return tg.text.call_args_list[0].args[0]
 
-    def test_notice_gives_the_real_reason_and_hides_only_unusable_models(self):
-        for answer, reason, hidden in (
-            ((429, "limit: 20, model: x"), "hết lượt", []), ((429, "limit: 0, model: x"), "không có lượt", ["main"]),
-            (503, "quá tải (503)", []), (404, "đã bị gỡ", ["main"]), (requests.ReadTimeout(), "không trả lời", []),
+    def test_notice_gives_the_real_reason_and_advises_change_only_when_waiting_is_useless(self):
+        for answer, reason, advise in (
+            ((429, "limit: 20, model: x"), "hết lượt", False), ((429, "limit: 0, model: x"), "không có lượt", True),
+            (503, "quá tải (503)", False), (404, "đã bị gỡ", True), (requests.ReadTimeout(), "không trả lời", False),
         ):
             with self.subTest(reason):
-                text, unusable = self.notice(answer)
+                text = self.notice(answer)
                 self.assertIn(reason, text)
                 self.assertIn("backup", text)
-                self.assertEqual(unusable, hidden)
+                self.assertEqual("/model" in text, advise)
 
     def test_overloaded_model_is_retried_once_then_flash_lite_takes_over(self):
         client = self.client({"gemini-helium": [503], "gemini-3.8-flash": [requests.ReadTimeout()],
@@ -163,55 +163,85 @@ class FailureTest(unittest.TestCase):
         self.assertIn("15:00", GeminiError({"a": "hết lượt miễn phí (429)"}).hint)
 
 
-class ModelMenuTest(unittest.TestCase):
-    FREE = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"]
-    HIDDEN = [  # trả phí, không soạn chữ, hoặc không ổn định
-        "gemini-4-carbon", "gemini-4-neon", "gemini-2.5-pro", "gemini-3.1-pro-preview", "gemini-3-flash-preview",
-        "gemini-flash-latest", "gemini-3.8-flash-tts", "gemini-2.5-flash-image", "gemini-3.8-live", "gemini-embedding-2",
-        "gemini-omni-1.1-flash", "gemini-decision-2", "gemini-2.0-flash-001", "gemma-4"]
+class ModelChoiceTest(unittest.TestCase):
+    MODELS = ["gemini-helium", "gemini-4-hydrogen", "gemini-4-neon", "gemini-3.8-flash", "gemini-3.6-flash",
+              "gemini-3-flash-preview", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemma-4-31b-it"]
+    NOT_TEXT = ["gemini-3.8-flash-tts", "gemini-2.5-flash-image", "gemini-3.8-live", "gemini-omni-1.1-flash"]
 
     def setUp(self):
         self.store, self.tg, self.count = FakeStore(), MagicMock(), 0
-        listing = {"models": [_model(n) for n in reversed(self.FREE + self.HIDDEN)]}
+        listing = {"models": [_model(n) for n in self.MODELS + self.NOT_TEXT]}
         for p in (patch("bot.gemini.requests.get", side_effect=lambda *a, **k: _resp(200, listing)),
-                  patch("bot.gemini.requests.post", side_effect=AssertionError("menu không được tốn lượt gọi"))):
+                  patch("bot.gemini.requests.post", side_effect=AssertionError("chọn model không được tốn lượt gọi"))):
             p.start()
             self.addCleanup(p.stop)
 
-    def menu(self, **cfg):
+    def say(self, text):
         self.count += 1
-        update = {"update_id": self.count, "message": {"text": "/model", "chat": {"id": int(CHAT)}}}
-        webhook.handle_update(make_cfg(**cfg), update, self.store, self.tg)
-        call = self.tg.text.call_args
-        return call.args[0], [data.removeprefix("model:") for row in call.kwargs.get("rows") or [] for _, data in row]
+        update = {"update_id": self.count, "message": {"text": text, "chat": {"id": int(CHAT)}}}
+        return webhook.handle_update(make_cfg(), update, self.store, self.tg)
 
     def tap(self, name):
         return webhook.handle_update(make_cfg(), _tap(f"model:{name}"), self.store, self.tg)
 
-    def test_menu_shows_only_free_text_models_newest_first(self):
-        text, buttons = self.menu()
-        self.assertIn("m1 (theo GEMINI_MODELS)", text)
-        self.assertEqual(buttons, [*self.FREE, "auto"])
-        self.assertTrue(all(len(f"model:{b}".encode()) <= 64 for b in buttons))  # giới hạn của Telegram
-        self.assertIn("tự động", self.menu(gemini_models=())[0])
+    def chosen(self):
+        return self.store.cmd("GET", "gemini_model")
 
-    def test_models_found_unusable_are_hidden(self):
-        remember_unusable(self.store, {"gemini-helium"})
-        self.assertEqual(self.menu()[1], [*self.FREE[1:], "auto"])
+    def test_find_resolves_names_as_people_type_them(self):
+        available = {n: n for n in self.MODELS} | {"gemini-3.8-flash": "Gemini 3.8 Flash"}
+        for typed, expected in {
+            "Gemini 3.5 Flash-Lite": "gemini-3.5-flash-lite", "gemini 3.5 flash lite": "gemini-3.5-flash-lite",
+            "3,5 flash-lite": "gemini-3.5-flash-lite", "models/gemini-3.8-flash": "gemini-3.8-flash",
+            "3.8 FLASH": "gemini-3.8-flash", "Helium": "gemini-helium", "Gemini 4 Hydrogen": "gemini-4-hydrogen",
+            "hydrogen": "gemini-4-hydrogen", "Gemini 3 Flash": "gemini-3-flash-preview", "Gemma 4": "gemma-4-31b-it",
+        }.items():
+            with self.subTest(typed):
+                self.assertEqual(find(typed, available), (expected, []))
+
+    def test_find_asks_back_when_unsure_and_never_guesses_typos(self):
+        available = {n: n for n in self.MODELS}
+        self.assertEqual(find("flash lite", available), (None, ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]))
+        self.assertEqual(find("Gemini Heliun", available), (None, ["gemini-helium"]))
+        for nonsense in ("xin chào bạn", "gemini 9.9 ultra max", "!!!", ""):
+            with self.subTest(nonsense):
+                self.assertEqual(find(nonsense, available), (None, []))
+
+    def test_command_sends_link_then_next_message_is_the_name(self):
+        self.assertEqual(self.say("Gemini Helium"), "ignored")  # chưa gõ /model thì chữ thường vẫn bị bỏ qua
+        self.say("/model")
+        text = self.tg.text.call_args.args[0]
+        self.assertIn(PRICING_URL, text)
+        self.assertIn("m1 (theo GEMINI_MODELS)", text)
+        self.assertTrue(self.say("không có đâu").startswith("failed"))
+        self.assertEqual(self.say("Gemini Helium"), "ok: chọn gemini-helium")
+        self.assertEqual(self.chosen(), "gemini-helium")
+        self.assertEqual(self.say("cảm ơn"), "ignored")  # chọn xong thì thôi chờ
+
+    def test_name_can_follow_the_command(self):
+        self.assertEqual(self.say("/model@topikbot gemini 3.5 flash lite"), "ok: chọn gemini-3.5-flash-lite")
+
+    def test_ambiguous_name_offers_buttons(self):
+        self.say("/model flash lite")
+        rows = self.tg.text.call_args.kwargs["rows"]
+        self.assertEqual([row[0][0] for row in rows], ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"])
+        self.tap(rows[1][0][0])
+        self.assertEqual(self.chosen(), "gemini-3.5-flash-lite")
+        self.assertEqual(self.say("cảm ơn"), "ignored")
+
+    def test_media_model_is_not_accepted(self):
+        self.say("/model gemini-3.8-flash-tts")
+        self.assertIsNone(self.chosen())
 
     def test_choice_is_used_first_and_auto_restores_config(self):
-        self.assertTrue(self.tap("gemini-3.5-flash-lite").startswith("ok"))
-        self.assertEqual(preferred(make_cfg(), self.store), ("gemini-3.5-flash-lite", "m1"))
-        self.menu()
-        labels = [text for row in self.tg.text.call_args.kwargs["rows"] for text, _ in row]
-        self.assertIn("✅ gemini-3.5-flash-lite", labels)
+        self.say("/model helium")
+        self.assertEqual(preferred(make_cfg(), self.store), ("gemini-helium", "m1"))
         self.tap("auto")
         self.assertEqual(preferred(make_cfg(), self.store), ("m1",))
         for old_button in ("scan", "../x"):
             self.assertTrue(self.tap(old_button).startswith("ignored"))
 
     def test_lesson_asks_chosen_model_first(self):
-        self.tap("gemini-3.5-flash-lite")
+        self.say("/model 3.5 flash-lite")
         with patch.object(GeminiClient, "_call", return_value=_word()) as call, \
              patch("bot.lesson.tts_many", side_effect=lambda items: [b"mp3"] * len(items)):
             out = lesson.start_lesson(make_cfg(), self.store, self.tg)
@@ -220,7 +250,8 @@ class ModelMenuTest(unittest.TestCase):
 
     def test_list_failure_is_explained(self):
         with patch("bot.gemini.requests.get", side_effect=requests.ConnectionError):
-            self.assertIn("Chưa lấy được", self.menu()[0])
+            self.say("/model helium")
+        self.assertIn("Chưa hỏi được", self.tg.text.call_args.args[0])
 
 
 class CommandMenuTest(unittest.TestCase):

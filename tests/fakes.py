@@ -53,9 +53,6 @@ class FakeStore:
     def _scard(self, k):
         return len(self.sets.get(k, set()))
 
-    def _smembers(self, k):
-        return list(self.sets.get(k, set()))
-
     def _sismember(self, k, v):
         return 1 if v in self.sets.get(k, set()) else 0
 

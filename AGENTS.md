@@ -31,8 +31,9 @@ uv run --with redis python tools/simulate.py         # mô phỏng 12 tuần; c�
 - **Phần chạy mỗi sáng phải ngắn**: cron-job.org ngắt sau khoảng 30 giây. Việc dài thì gửi lời mời kèm nút, chạy trong webhook.
 - `api/` chỉ làm HTTP; logic nằm ở `bot/`.
 - Hành vi mới phải có test. Test không gọi mạng; dùng `tests/fakes.py`.
-- **Bot phải chạy được miễn phí**: không mặc định dùng model hay dịch vụ trả phí. Google ra dòng model trả phí mới thì thêm vào `_PAID` trong `bot/gemini.py`.
-- Không đoán tên model Gemini: xem bằng `/model` hoặc `scripts/check_models.py`.
+- **Bot phải chạy được miễn phí**: không mặc định dùng model hay dịch vụ trả phí.
+- Không đoán tên model Gemini, không ghi cứng danh sách model miễn phí: Google đổi liên tục. Tên thật xem bằng `scripts/check_models.py`.
+- **Quyết định phụ thuộc bên ngoài phải ghi ngày và lý do** (bảng "Quyết định đã chốt" trong `PROGRESS.md`), để người sau biết khi nào nên làm cách khác.
 - Đổi dữ liệu Redis thì giữ tương thích với dữ liệu đang có, hoặc ghi rõ cách chuyển đổi trong `CHANGELOG.md`.
 
 ## Việc thường gặp
@@ -48,6 +49,7 @@ uv run --with redis python tools/simulate.py         # mô phỏng 12 tuần; c�
 | Dùng lệnh Redis mới | Thêm vào `tests/fakes.py`, rồi kiểm tra với Redis thật bằng `tools/simulate.py` |
 | Thêm, đổi biến môi trường | `bot/config.py`, `.env.example`, bảng trong `README.md` |
 | Sửa cách đọc bị sai của một từ | Thêm vào `LEXICAL` trong `bot/sound.py`, và một dòng trong `HEARD` của `tests/test_phrases.py` |
+| Đổi cách chọn model | `bot/models.py` (đọc phần đầu file trước) |
 | Đổi độ khó của quiz | `make_question` trong `bot/review.py` |
 | Đổi độ dài câu | `PHRASE_MAX`, `SENTENCE_MAX` và các con số trong `build_prompt` ở `bot/lesson.py` |
 | Đổi chủ đề, prompt, trường của từ | `TOPICS`, `build_prompt`, `SCHEMA`, `is_valid` trong `bot/lesson.py` |

@@ -2,6 +2,13 @@
 
 Phiên bản theo [SemVer](https://semver.org/lang/vi/).
 
+## 0.8.0 - 2026-12-30
+
+- `/model` đổi cách làm: bot gửi link trang giá của Google, bạn xem model nào miễn phí rồi gửi tên, bot tự dò ra tên kỹ thuật. Tên chưa chắc thì hỏi lại bằng nút.
+- Dùng được cả bản preview và Gemma nếu trang giá ghi miễn phí.
+- Tài liệu ghi ngày và lý do chọn cách này, để người fork biết khi nào nên đổi.
+- Khóa Redis: thêm `model_wait`, bỏ `unusable_models`. Model đã chọn trước đó giữ nguyên.
+
 ## 0.7.4 - 2026-12-30
 
 - Dạy câu ngắn cho du khách: 1 đến 3 từ, tối đa 14 ký tự. Câu dài hơn bị loại.

@@ -6,19 +6,15 @@ from typing import Callable, Iterator
 import requests
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
-# Google đổi cách đặt tên liên tục (gemini-3.8-flash, gemini-4-hydrogen, gemini-helium), nên không lọc theo
-# danh sách tên được phép mà loại những thứ chắc chắn không hợp.
-_VERSION = re.compile(r"gemini-(\d+(?:\.\d+)?)-")
-_NOT_TEXT = re.compile(
+_VERSION = re.compile(r"-(\d+(?:\.\d+)?)-")
+_NOT_TEXT = re.compile(  # model không soạn chữ, bot không dùng được
     r"-(image|tts|live|audio|embedding|robotics|computer|transcribe|omni|decision|translate|research)\b")
-_UNSTABLE = re.compile(r"-(preview|exp|experimental|latest)\b|-\d{3}$")       # bản thử, tên trỏ động, bản đánh số
-_PAID = re.compile(r"-(pro|neon|carbon|argon)\b")  # bảng giá Google 12/2026: không có lượt miễn phí
 
 
-def available_models(api_key: str) -> list[str]:
-    """Hỏi ListModels: các model soạn chữ, ổn định, không thuộc dòng trả phí. Bản mới nhất trước.
+def list_models(api_key: str) -> dict[str, str]:
+    """Hỏi ListModels: tên kỹ thuật → tên hiển thị của các model soạn chữ. Không tốn lượt gọi model.
 
-    ListModels không cho biết model nào miễn phí với key này; model nào hóa ra không miễn phí thì bot ghi nhớ khi dùng (xem models.remember_unusable).
+    Google không cho biết ở đây model nào miễn phí (kiểm tra ngày 2026-12-30), xem bot/models.py.
     """
     r = requests.get(
         f"{BASE}/models",
@@ -27,26 +23,22 @@ def available_models(api_key: str) -> list[str]:
         timeout=10,
     )
     r.raise_for_status()
-    names = [
-        name for m in r.json().get("models", [])
-        if (name := m["name"].removeprefix("models/")).startswith("gemini-")
-        and "generateContent" in m.get("supportedGenerationMethods", [])
-        and not (_NOT_TEXT.search(name) or _UNSTABLE.search(name) or _PAID.search(name))
-    ]
-
-    def newest_first(name: str):
-        match = _VERSION.match(name)
-        # tên không có số (gemini-helium) là kiểu đặt tên mới nhất
-        version = tuple(int(p) for p in match.group(1).split(".")) if match else (float("inf"),)
-        return tuple(-p for p in version), name
-
-    return sorted(set(names), key=newest_first)
+    return {
+        name: m.get("displayName") or name
+        for m in r.json().get("models", [])
+        if "generateContent" in m.get("supportedGenerationMethods", [])
+        and not _NOT_TEXT.search(name := m["name"].removeprefix("models/"))
+    }
 
 
 def automatic_models(api_key: str) -> list[str]:
     """Model tự chọn khi không ai chọn: Flash mới nhất, rồi Flash-Lite mới nhất vì được nhiều lượt miễn phí hơn."""
-    names = available_models(api_key)
-    picks = (next((n for n in names if n.endswith(tail)), None) for tail in ("-flash", "-flash-lite"))
+    def version(name: str) -> tuple[int, ...]:
+        match = _VERSION.search(name)
+        return tuple(int(p) for p in match.group(1).split(".")) if match else ()
+
+    names = sorted(list_models(api_key), key=version, reverse=True)
+    picks = (next((n for n in names if version(n) and n.endswith(tail)), None) for tail in ("-flash", "-flash-lite"))
     return [name for name in picks if name]
 
 
@@ -90,7 +82,7 @@ class GeminiClient:
         self._key = api_key
         self._models = models
         self.failures: dict[str, str] = {}   # model → lý do lỗi trong lần chạy này
-        self.unusable: set[str] = set()      # model không dùng miễn phí được, nên ẩn khỏi /model
+        self.unusable: set[str] = set()      # model chờ cũng không dùng được, nên khuyên đổi
 
     def _candidates(self) -> Iterator[str]:
         seen = set()

@@ -10,7 +10,7 @@ import unicodedata
 from . import util
 from .config import Settings
 from .gemini import GeminiClient
-from .models import preferred, remember_unusable
+from .models import preferred
 from .sound import RULES, TEACH_ORDER, is_hangul, reading, shifts
 from .store import Store
 from .telegram import Telegram
@@ -178,11 +178,8 @@ def start_lesson(cfg: Settings, store: Store, tg: Telegram, gemini: GeminiClient
             w.update(ko=old["ko"], vi=old["vi"])  # giữ đúng từ đã học, dù Gemini viết khác đi
         return is_valid(w) and (bool(old) or not store.cmd("SISMEMBER", "ko_seen", w["ko"]))
 
-    try:
-        word, model = gemini.generate_json(
-            build_prompt(cfg.level, topic, recent, focus, old), SCHEMA, validate=acceptable)
-    finally:
-        remember_unusable(store, gemini.unusable)
+    word, model = gemini.generate_json(
+        build_prompt(cfg.level, topic, recent, focus, old), SCHEMA, validate=acceptable)
 
     if models and model != models[0]:
         note = f"ℹ️ {models[0]}: {gemini.failures.get(models[0])}, nên bài này do {model} soạn."

@@ -15,7 +15,7 @@ EXTRA_MAX = 5  # số bài học thêm tối đa mỗi ngày: học dồn thì s
 COMMANDS = {  # hiện khi gõ "/" trong Telegram, và trong /help
     "hoc": "Học thêm 1 cụm ngay",
     "tiendo": "Xem tiến độ",
-    "model": "Chọn model Gemini miễn phí",
+    "model": "Đổi model Gemini soạn bài",
 }
 HELP = "🇰🇷 Mỗi sáng mình sẽ gửi bài học hoặc bài kiểm tra ngắn.\n\n" + "\n".join(
     f"/{name}: {text}" for name, text in COMMANDS.items())
@@ -37,20 +37,24 @@ def handle_command(
     cfg: Settings, store: Store, tg: Telegram, gemini: GeminiClient | None,
     text: str, update_id, today: date,
 ) -> str:
-    command = (text.split() or [""])[0].split("@")[0].lower()
-    if not command.startswith("/"):
+    first, _, argument = text.strip().partition(" ")
+    command = first.split("@")[0].lower()
+    typed_model = not command.startswith("/") and bool(text.strip()) and models.is_waiting(store)
+    if not command.startswith("/") and not typed_model:
         return "ignored"
     # Telegram gửi lại cùng một tin nếu lần trước trả lời chậm: chỉ xử lý 1 lần
     if not acquire(store, f"update:{update_id}"):
         return "duplicate"
 
+    if typed_model:  # vừa gõ /model, tin này là tên model
+        return models.choose_by_text(cfg, store, tg, text)
     if command == "/hoc":
         return _extra_lesson(cfg, store, tg, gemini, today)
     if command == "/tiendo":
         tg.text(progress(store, today))
         return "ok: tiến độ"
     if command == "/model":
-        return models.send_menu(cfg, store, tg)
+        return models.choose_by_text(cfg, store, tg, argument) if argument.strip() else models.ask(cfg, store, tg)
     tg.text(HELP)
     return "ok: help"
 

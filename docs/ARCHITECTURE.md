@@ -17,9 +17,9 @@
 - `exam:<ngày>` → khóa `exam:<ngày>` (NX) → `bot.exam.send_exam()`:
   chọn ngẫu nhiên tối đa 10 từ trong toàn bộ `ko_seen` → mỗi từ 1 voice + 1 poll → ghi `exam_base`, bỏ các từ đã hỏi khỏi `ko_untested`
 - `recap:<ngày>` → khóa `recap:<ngày>` (NX) → `bot.recap.send_recap()`: 1 voice ghép Hàn, Việt, Hàn chậm, Hàn cho từng cụm, kèm danh sách cụm (nghĩa bị che)
-- `model:<tên>` → `bot.models.choose()`: lưu `gemini_model`; `model:auto` thì xóa. Nút này không hết hạn theo ngày
+- `/model` → `bot.models.ask()`: gửi link trang giá, đặt `model_wait`; tin chữ thường kế tiếp là tên model → `choose_by_text()` dò trong ListModels → lưu `gemini_model`. Tên chưa chắc thì hỏi lại bằng nút `model:<tên>`; `model:auto` là bỏ lựa chọn. Các nút này không hết hạn theo ngày
 - `poll_answer` → `bot.srs.record_answer()`: tra `poll:<id>` xem poll hỏi từ nào, cập nhật bậc và ngày hỏi lại
-- `message` → `bot.commands.handle_command()`: `/hoc`, `/tiendo`, `/model`, `/help`; chữ thường thì bỏ qua
+- `message` → `bot.commands.handle_command()`: `/hoc`, `/tiendo`, `/model`, `/help`; chữ thường thì bỏ qua, trừ khi đang chờ tên model
 - Nút của ngày cũ, hoặc bấm từ chat khác: bỏ qua
 
 **Khóa chống chạy trùng** (`acquire` / `finish` / `release` trong bot/store.py): lúc đang chạy khóa chỉ sống 330 giây,
@@ -63,7 +63,7 @@ xong mới kéo dài thành 2 ngày. Hàm bị ngắt giữa chừng thì khóa 
 | bot/recap.py | Ôn cuối tuần bằng voice |
 | bot/srs.py | Lặp lại ngắt quãng: ghi câu trả lời, tính ngày hỏi lại, tìm từ yếu |
 | bot/commands.py | Lệnh /hoc, /tiendo, /model, /help |
-| bot/models.py | Lọc model miễn phí, chọn model trong chat, thứ tự model để thử |
+| bot/models.py | Đổi model trong chat: dò tên người dùng gõ ra tên kỹ thuật; thứ tự model để thử |
 | bot/webhook.py | Kiểm tra đúng chat, phân loại cập nhật, xử lý nút bấm, khóa chống bấm đúp |
 | bot/gemini.py | Gọi Gemini, danh sách model, tự phát hiện model, thử lại |
 | bot/tts.py | edge-tts (chính), Google Translate TTS (dự phòng), ba tốc độ SLOW, EASY, NATURAL; đọc song song |
@@ -96,7 +96,7 @@ xong mới kéo dài thành 2 ngày. Hàm bị ngắt giữa chừng thì khóa 
 | ko_untested | list | Từ đã học nhưng chưa kiểm tra, theo thứ tự học |
 | words | hash ko → JSON {ko, rom, vi, wrong_vi}; từ 0.7 thêm form, phrase, phrase_vi, swaps, new_ko, new_vi, wrong_phrase_vi, wrong_new_vi, tip | Dữ liệu để tạo quiz. Không có `phrase` là từ cũ chưa nâng. `wrong_vi` giữ lại cho trường hợp rollback |
 | gemini_model | string | Model chọn bằng /model; không có = theo GEMINI_MODELS hoặc tự động |
-| unusable_models | set, TTL 7 ngày | Model lộ ra là không miễn phí hoặc đã bị gỡ khi soạn bài; ẩn khỏi /model |
+| model_wait | string, TTL 10 phút | Vừa gõ /model, đang chờ tên model |
 | command_menu | string JSON | Menu lệnh đã đăng ký với Telegram; khác `COMMANDS` thì đăng ký lại |
 | lesson_count | string (số) | Số bài đã học từ 0.7, để xen kẽ từ cũ và từ mới |
 
@@ -109,7 +109,7 @@ xong mới kéo dài thành 2 ngày. Hàm bị ngắt giữa chừng thì khóa 
 - Học bằng nghe: quiz hỏi bằng audio, không hiện chữ Hàn; audio lỗi thì quiz quay về dạng có chữ.
 - Nút hỏi hứng cần webhook; webhook luôn trả 200 để Telegram không gửi lại cú bấm, lỗi xử lý bằng khóa NX + nhả khóa khi lỗi.
 - Model Gemini: model chọn bằng /model → GEMINI_MODELS → tự động: Flash mới nhất, rồi Flash-Lite mới nhất → báo Telegram khi phải đổi.
-- Lọc model miễn phí bằng cách loại dòng trả phí đã biết và học từ lỗi khi soạn bài, vì ListModels không cho biết. Không gọi thử lúc mở menu: bản 0.7.2 làm vậy, tốn lượt và bị chặn mỗi khi Google quá tải. Lọc theo kiểu loại trừ, vì Google đổi cách đặt tên (gemini-helium không còn chữ flash). Lỗi 429 có `limit: 0` nghĩa là không có gói miễn phí.
+- **Người dùng tự xem model miễn phí trên trang giá rồi gõ tên (chọn ngày 2026-12-30).** ListModels lúc đó không cho biết giá hay hạn mức. Đã bỏ: lọc theo tên (0.7.1, sót khi Google đổi kiểu đặt tên), gọi thử từng model (0.7.2, tốn lượt và hỏng khi quá tải). Xem lại khi Google có API về giá hoặc hạn mức.
 - Gói miễn phí hay trả 503 hoặc treo: mỗi lần gọi chờ tối đa 40 giây, 503 thử lại 1 lần, treo thì sang model khác ngay, chốt cuối là Flash-Lite. `thinkingLevel: low` cho nhanh; model trả 400 thì gọi lại không kèm.
 - Secret chỉ nằm ở Vercel env (hoặc `.env` trên máy), không bao giờ commit. Xem SECURITY.md.
 - sendPoll gửi cả `correct_option_ids` (Bot API ≥ 9.6) lẫn `correct_option_id` (tên cũ).

@@ -30,24 +30,28 @@ Bot phục vụ **một** cuộc trò chuyện (chat id của bạn). Muốn dù
 |---|---|
 | `/hoc` | Học thêm 1 cụm ngay, tối đa 5 cụm/ngày |
 | `/tiendo` | Xem tiến độ |
-| `/model` | Chọn model Gemini miễn phí để soạn bài |
+| `/model` | Đổi model Gemini soạn bài |
 
 ### Chọn model Gemini
-Không cần sửa biến môi trường hay Redeploy: gõ `/model` rồi bấm một model **miễn phí** trong danh sách. **🔄 Tự động** là bỏ lựa chọn, quay về `GEMINI_MODELS`, hoặc bản Flash mới nhất rồi Flash-Lite.
+Không cần sửa biến môi trường hay Redeploy:
 
-| Chọn | Khi |
-|---|---|
-| Bản mới nhất, vd `gemini-helium` | Muốn bài soạn hay hơn, chấp nhận hay quá tải và ít lượt |
-| Bản có chữ `flash-lite` | Muốn ổn định: ít bị nghẽn, nhiều lượt miễn phí hơn |
+1. Gõ `/model`. Bot gửi link [trang giá của Google](https://ai.google.dev/gemini-api/docs/pricing).
+2. Trên trang đó, tìm model có cột **Free Tier** ghi **"Free of charge"**.
+3. Gửi tên model vào chat, ví dụ `Gemini 3.5 Flash-Lite`. Không cần đúng từng dấu: bot tự dò ra tên kỹ thuật `gemini-3.5-flash-lite`. Chưa chắc thì bot hỏi lại bằng nút bấm.
 
-**Khi Google quá tải.** Gói miễn phí hay gặp lỗi 503 hoặc treo, nhất là các bản Flash mới. Bot thử lại, rồi lần lượt chuyển sang model khác, cuối cùng là Flash-Lite, và báo lý do thật. Chỉ khi mọi model đều hỏng thì mới không có bài.
+Gõ gộp cũng được: `/model 3.5 flash-lite`. Bấm **🔄 Để bot tự chọn** để quay về `GEMINI_MODELS`, hoặc bản Flash mới nhất rồi Flash-Lite.
 
-**Bot biết model nào miễn phí bằng cách nào.** Google không có API trả lời câu này. Bot ẩn các dòng trả phí đã biết (Pro, Neon, Carbon). Model nào khi soạn bài mới lộ ra là không miễn phí hoặc đã bị gỡ thì bị ẩn trong một tuần.
+Nên chọn bản nào: bản mới nhất soạn hay hơn nhưng hay quá tải và ít lượt; bản có chữ Flash-Lite ổn định và nhiều lượt hơn.
+
+**Khi Google quá tải.** Gói miễn phí hay gặp lỗi 503 hoặc treo. Bot thử lại, rồi lần lượt chuyển sang model khác, cuối cùng là Flash-Lite, và báo lý do thật. Chỉ khi mọi model đều hỏng thì mới không có bài.
 
 > [!WARNING]
-> Chỉ đúng khi project của key **chưa bật thanh toán**. Đã bật thì mọi lượt gọi đều tính tiền, kể cả model có trong danh sách. Muốn chắc chắn miễn phí, dùng key của một project không gắn thanh toán.
+> Chỉ miễn phí khi project của key **chưa bật thanh toán**. Đã bật thì mọi lượt gọi đều tính tiền, kể cả model ghi "Free of charge".
 
 Quiz và ôn tuần không gọi Gemini, mỗi bài học thường tốn 1 lượt. Hạn mức tính theo project Google, nên các bot dùng chung project sẽ chia nhau; xem mức của bạn ở [AI Studio](https://aistudio.google.com/rate-limit).
+
+> [!NOTE]
+> **Dành cho người fork.** Cách "xem trang giá rồi gõ tên" được chọn ngày **30/12/2026**, vì lúc đó Google không có API nào cho biết model nào miễn phí. Bot từng thử lọc theo tên (bỏ sót khi Google đổi kiểu đặt tên) và gọi thử từng model (tốn lượt, hỏng khi Google quá tải). Nếu bạn đọc dòng này về sau và Google đã công bố giá hay hạn mức qua API, bạn có thể thay bằng danh sách bấm chọn: phần cần sửa nằm gọn trong [`bot/models.py`](bot/models.py).
 
 ## Cách hoạt động
 ```mermaid
@@ -111,7 +115,7 @@ Có thể thêm một job dự phòng sau đó 30 phút: hôm nào đã gửi r�
 ## Phát triển
 ```bash
 uv run python -m unittest discover -s tests                 # test, không cần secret hay mạng
-uv run --env-file .env python scripts/check_models.py       # soạn thử một bài bằng từng model miễn phí, xem model nào chạy
+uv run --env-file .env python scripts/check_models.py       # soạn thử một bài bằng MỌI model, xem model nào chạy (key đã bật thanh toán thì tốn tiền)
 uv run --env-file .env python scripts/local_run.py          # chạy thật 1 lần: gửi tin thật, ghi Redis thật
 ```
 Muốn làm tiếp dự án (người hay AI): bắt đầu từ [`AGENTS.md`](AGENTS.md), tình trạng hiện tại ở [`PROGRESS.md`](PROGRESS.md), thay đổi theo phiên bản ở [`CHANGELOG.md`](CHANGELOG.md).

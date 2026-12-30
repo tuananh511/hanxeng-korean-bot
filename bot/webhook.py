@@ -53,7 +53,7 @@ def _handle_button(cfg: Settings, store: Store, tg: Telegram, gemini: GeminiClie
     today = util.today_vn().isoformat()
 
     if action == "model":  # nút chọn model không gắn với ngày; phần sau dấu : là tên model
-        return models.choose(cfg, store, tg, cq["id"], message_id, day)
+        return models.press(cfg, store, tg, cq["id"], message_id, day)
 
     if day != today:
         tg.answer_callback(cq["id"], "Nút này đã hết hạn")
